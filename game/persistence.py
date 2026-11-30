@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .first_puzzle import BATH_KEY, FirstPuzzle, HEIGHT, PATROLS, PORTALS, WIDTH
+from .gallery import GALLERY_PHOTO
 from .opening import PHONE_ITEM
 
 
@@ -12,7 +13,8 @@ def save_game(path, puzzle, show_hints):
         return [actor.x, actor.y, *actor.facing, actor.animation_time, actor.moving]
 
     data = {
-        'version': 4,
+        'version': 5,
+        'gallery_case_open': puzzle.gallery_case_open,
         'journal': puzzle.journal,
         'bath_unlocked': puzzle.bath_unlocked,
         'room': puzzle.room,
@@ -41,7 +43,7 @@ def save_game(path, puzzle, show_hints):
 
 def load_game(path):
     data = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(data, dict) or data.get('version') not in (1, 2, 3, 4) or data.get('room') not in PORTALS:
+    if not isinstance(data, dict) or data.get('version') not in (1, 2, 3, 4, 5) or data.get('room') not in PORTALS:
         raise ValueError('Unsupported save file')
 
     puzzle = FirstPuzzle()
@@ -82,7 +84,7 @@ def load_game(path):
             raise ValueError('Invalid save option')
     items = data['items']
     if (not isinstance(items, list)
-            or any(item not in ('Guest register', PHONE_ITEM, BATH_KEY) for item in items)
+            or any(item not in ('Guest register', PHONE_ITEM, BATH_KEY, GALLERY_PHOTO) for item in items)
             or len(set(items)) != len(items)):
         raise ValueError('Invalid inventory')
     # Versions 1 and 2 allowed the player to enter the bathroom freely.
@@ -93,6 +95,11 @@ def load_game(path):
     puzzle.solved = data['solved']
     puzzle.flashlight = data['flashlight']
     puzzle.items = items
+
+    gallery_case_open = data.get('gallery_case_open') if data['version'] >= 5 else False
+    if type(gallery_case_open) is not bool or (GALLERY_PHOTO in items and not gallery_case_open):
+        raise ValueError('Invalid gallery case state')
+    puzzle.gallery_case_open = gallery_case_open
 
     journal = data.get('journal') if data['version'] >= 4 else {}
     if not isinstance(journal, dict):

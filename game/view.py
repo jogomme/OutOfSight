@@ -6,6 +6,8 @@ import pico2d as canvas
 from pico2d import pico2d as sdl
 
 from .dialogue import wrap_text
+from .gallery import (GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
+                      PHOTO_CASE, PHOTO_CASE_RADIUS, VISIT_DAY)
 from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, WINDOW
 from .lighting import Lighting
 
@@ -19,7 +21,10 @@ OPENING_ART = ASSETS / 'art' / 'opening'
 INK = (236, 222, 190)
 SKIP_BUTTON = (666, 546, 780, 581)
 PORTRAITS = {'동생 · 문자': 'sibling', '자동 안내 음성': 'voicemail', '전화 연결음': 'voicemail'}
-ITEM_LABELS = {'Guest register': '방문 기록부', PHONE_ITEM: '동생의 휴대전화', BATH_KEY: '공용 욕실 열쇠'}
+ITEM_LABELS = {
+    'Guest register': '방문 기록부', PHONE_ITEM: '동생의 휴대전화',
+    BATH_KEY: '공용 욕실 열쇠', GALLERY_PHOTO: '갤러리 방문 사진',
+}
 ROOM_LABELS = {
     'hall': '별장 1층', 'dining': '연회 식당', 'kitchen': '준비 주방',
     'bath': '공용 욕실', 'guest': '귀빈실', 'upstairs': '별장 2층 · 갤러리',
@@ -62,8 +67,14 @@ class GameView:
                 canvas.draw_rectangle(*SKIP_BUTTON, 165, 130, 92)
                 self.text(682, 564, '건너뛰기', 17)
             return
-        if scene.screen == 'play':
+        if scene.screen in ('play', 'gallery_lock', 'gallery_photo'):
             self.draw_play(scene)
+            if scene.screen == 'gallery_lock':
+                self.draw_gallery_lock(scene)
+            elif scene.screen == 'gallery_photo':
+                self.draw_gallery_photo_card()
+            if scene.screen != 'play':
+                self.draw_buttons(scene)
             return
 
         backdrop = {
@@ -85,15 +96,45 @@ class GameView:
                 self.text(66, 359 - index * 36, item, 22)
         if scene.screen == 'journal':
             self.draw_journal(scene)
+        self.draw_buttons(scene)
+        if scene.message:
+            self.text(62, 42, scene.message)
+
+    def draw_buttons(self, scene):
         for rectangle, label, _ in scene.buttons():
             canvas.draw_rectangle(*rectangle, 23, 27, 32, filled=True)
             canvas.draw_rectangle(*rectangle, 136, 109, 74)
             self.text(rectangle[0] + 13, rectangle[1] + 20, label)
+
+    def draw_gallery_lock(self, scene):
+        canvas.draw_rectangle(50, 68, 750, 524, 19, 22, 28, filled=True)
+        canvas.draw_rectangle(50, 68, 750, 524, 165, 130, 92)
+        self.text(75, 479, '사진 보관함', 32)
+        self.text(75, 406, '촬영 장소 번호 한 자리', 21)
+        self.text(75, 372, '인화 원본 번호 두 자리', 21)
+        self.text(83, 285, '   '.join(scene.gallery_input.ljust(3, '_')), 38)
+        self.text(75, 202, '숫자 입력   Backspace 지우기   Enter 확인', 16)
         if scene.message:
-            self.text(62, 42, scene.message)
+            self.text(75, 160, scene.message, 17)
+
+    def draw_photo_print(self, x, y, width, height):
+        canvas.draw_rectangle(x - 8, y - 22, x + width + 8, y + height + 8, 202, 187, 157, filled=True)
+        image = self.image(ASSETS / 'art' / 'gallery_photo.png')
+        image.draw(x + width // 2, y + height // 2, width, height)
+        self.font(14).draw(x, y - 12, f'10. {VISIT_DAY:02d}', (68, 52, 40))
+
+    def draw_gallery_photo_card(self):
+        canvas.draw_rectangle(50, 68, 750, 524, 19, 22, 28, filled=True)
+        canvas.draw_rectangle(50, 68, 750, 524, 165, 130, 92)
+        self.text(75, 479, '갤러리 방문 사진', 32)
+        self.draw_photo_print(90, 244, 288, 162)
+        self.text(422, 387, '2층 조사 완료', 23)
+        rows = wrap_text(GALLERY_PHOTO_NOTE, lambda text: self.text_width(text, 21), 287)
+        for index, row in enumerate(rows):
+            self.text(422, 338 - index * 29, row.rstrip(), 21)
 
     def draw_journal(self, scene):
-        records = list(reversed(scene.puzzle.journal.values()))
+        records = list(reversed(scene.puzzle.journal.items()))
         canvas.draw_rectangle(62, 165, 738, 408, 23, 27, 32, filled=True)
         canvas.draw_rectangle(62, 165, 738, 408, 136, 109, 74)
         if not records:
@@ -101,10 +142,13 @@ class GameView:
             self.text(84, 311, '별장에서 E로 조사한 내용을 여기에 모읍니다.', 20)
             return
 
-        room, title, message = records[scene.journal_page]
+        key, (room, title, message) = records[scene.journal_page]
         self.text(84, 368, f'{ROOM_LABELS[room]} · {title}', 25)
         self.text(84, 329, f'{scene.journal_page + 1} / {len(records)}', 17)
-        for index, row in enumerate(wrap_text(message, lambda text: self.text_width(text, 22), 630)):
+        if key == 'gallery_photo':
+            self.draw_photo_print(507, 204, 192, 108)
+        text_width = 390 if key == 'gallery_photo' else 630
+        for index, row in enumerate(wrap_text(message, lambda text: self.text_width(text, 22), text_width)):
             self.text(84, 280 - index * 29, row.rstrip(), 22)
         self.text(62, 51, '왼쪽 / 오른쪽 이동    Esc 소지품    Tab 게임으로', 16)
 
@@ -302,6 +346,24 @@ class GameView:
             canvas.draw_rectangle(248, 395, 268, 405, 171, 164, 149, filled=True)
             canvas.draw_line(250, 398, 265, 402, 88, 126, 123)
 
+    @staticmethod
+    def draw_gallery_props(opened, photo_found):
+        for (x, y), _, _, _ in GALLERY_INSPECTIONS:
+            canvas.draw_rectangle(x - 13, y - 5, x + 13, y + 7, 176, 156, 118, filled=True)
+            canvas.draw_line(x - 8, y + 2, x + 8, y + 2, 78, 61, 47)
+        x, front_y = PHOTO_CASE
+        y = front_y + 42
+        canvas.draw_rectangle(x - 37, y - 18, x + 37, y + 18, 121, 86, 55, filled=True)
+        if opened:
+            canvas.draw_rectangle(x - 31, y - 13, x + 31, y + 13, 53, 39, 32, filled=True)
+            if not photo_found:
+                canvas.draw_rectangle(x - 17, y - 9, x + 17, y + 9, 205, 187, 157, filled=True)
+                canvas.draw_rectangle(x - 14, y - 5, x + 14, y + 6, 96, 75, 56, filled=True)
+        else:
+            canvas.draw_rectangle(x - 17, y - 7, x + 17, y + 7, 61, 50, 43, filled=True)
+            for offset in (-10, 0, 10):
+                canvas.draw_line(x + offset, y - 3, x + offset, y + 3, 210, 178, 113)
+
     def draw_play(self, scene):
         puzzle = scene.puzzle
         if puzzle.room == 'hall':
@@ -324,6 +386,8 @@ class GameView:
                 x, y = 623, 70
                 canvas.draw_rectangle(x - 5, y - 4, x + 5, y + 4, 186, 146, 88, filled=True)
         self.draw_investigation_props(puzzle)
+        if puzzle.room == 'upstairs':
+            self.draw_gallery_props(puzzle.gallery_case_open, GALLERY_PHOTO in puzzle.items)
 
         hidden = []
         for watcher in sorted(puzzle.watchers, key=lambda actor: -actor.y):
@@ -345,7 +409,7 @@ class GameView:
         self.text(19, 579, ROOM_LABELS[puzzle.room], 20)
         if scene.show_hints:
             self.text(19, 560, 'WASD 이동   Space+WASD 방향 전환   E 조사   F 손전등   Tab 소지품·기록   Esc 메뉴', 14)
-        if scene.message:
+        if scene.screen == 'play' and scene.message:
             canvas.draw_rectangle(0, 0, WIDTH, 32, 17, 19, 23, filled=True)
             self.text(19, 16, scene.message, 16)
         for rect, _, _, label in PORTALS[puzzle.room]:
@@ -357,6 +421,12 @@ class GameView:
             if (hypot(puzzle.player.x - point[0], puzzle.player.y - point[1]) <= 95
                     and puzzle.light_at(*point)):
                 self.draw_sparkle(point, puzzle.player.animation_time)
+        if puzzle.room == 'upstairs' and hypot(
+            puzzle.player.x - PHOTO_CASE[0], puzzle.player.y - PHOTO_CASE[1],
+        ) <= PHOTO_CASE_RADIUS + 40:
+            self.draw_sparkle(PHOTO_CASE, puzzle.player.animation_time)
+            if puzzle.at_gallery_case:
+                self.text(510, 94, 'E 사진 보관함', 15)
         if puzzle.in_guest_room and 'Guest register' not in puzzle.items:
             self.draw_sparkle((422, 336), puzzle.player.animation_time)
         if puzzle.room == 'dining' and not puzzle.wardrobe_open:

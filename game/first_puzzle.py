@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from math import cos, hypot, radians
 
+from .gallery import (GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO,
+                      GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS)
 from .navigation import next_waypoint
 
 
@@ -22,6 +24,7 @@ BATH_KEY_POINT = (688, 363)
 BATH_KEY = 'Bathroom key'
 PLATE_OBSERVATION = '내가 발판을 밟자 귀빈실 문이 열렸다.'
 INSPECTIONS = {
+    'upstairs': GALLERY_INSPECTIONS,
     'hall': (
         ((436, 60), 'entrance', '현관 손잡이', '손잡이를 돌려도 꿈쩍하지 않아. 잠금쇠가 걸린 것 같아.'),
         ((448, 152), 'footprints', '젖은 발자국', '젖은 발자국이 복도 안쪽으로 이어져. 누군가 빗속에서 들어왔나 봐.'),
@@ -174,6 +177,7 @@ class FirstPuzzle:
         self.items = []
         self.journal = {}
         self.bath_unlocked = False
+        self.gallery_case_open = False
 
     @property
     def wardrobe_open(self):
@@ -242,8 +246,28 @@ class FirstPuzzle:
         self.journal[key] = (self.room, title, message)
         return message
 
+    @property
+    def at_gallery_case(self):
+        x, y = self.player.x, self.player.y
+        return self.room == 'upstairs' and hypot(x - PHOTO_CASE[0], y - PHOTO_CASE[1]) <= PHOTO_CASE_RADIUS
+
+    def unlock_gallery_case(self, code):
+        if not self.at_gallery_case or self.gallery_case_open or code != GALLERY_CODE:
+            return False
+        self.gallery_case_open = True
+        self.record_inspection('gallery_case', '사진 보관함', '번호를 맞춰 사진 보관함을 열었다.')
+        return True
+
     def interact(self):
         x, y = self.player.x, self.player.y
+        if self.at_gallery_case:
+            if not self.gallery_case_open:
+                return self.record_inspection(
+                    'gallery_case', '사진 보관함', '촬영 장소 번호 한 자리 뒤에 인화 원본 번호 두 자리를 입력하세요.',
+                )
+            if GALLERY_PHOTO not in self.items:
+                self.items.append(GALLERY_PHOTO)
+            return self.record_inspection('gallery_photo', '갤러리 방문 사진', GALLERY_PHOTO_NOTE)
         if (self.room == 'dining' and not self.wardrobe_open
                 and x < WARDROBE_HANDLE[0] and hypot(x - WARDROBE_HANDLE[0], y - WARDROBE_HANDLE[1]) <= 62):
             watcher = self.watchers[0]

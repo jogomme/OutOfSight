@@ -17,6 +17,11 @@ from game.view import GameView, SKIP_BUTTON
 FADE_TIME = 0.22
 BLACK_HOLD = 0.12
 AUTOSAVE_INTERVAL = 60.0
+GALLERY_DIGITS = {
+    key: str(digit)
+    for digit in range(10)
+    for key in (getattr(canvas, f'SDLK_{digit}'), getattr(canvas, f'SDLK_KP_{digit}'))
+}
 
 
 class LodgeScene:
@@ -40,6 +45,7 @@ class LodgeScene:
         self.skip_update = False
         self.thought = None
         self.journal_page = 0
+        self.gallery_input = ''
         self.fade_elapsed = None
         self.fade_action = None
 
@@ -194,6 +200,33 @@ class LodgeScene:
         last_page = max(0, len(self.puzzle.journal) - 1)
         self.journal_page = max(0, min(self.journal_page + step, last_page))
 
+    def inspect_gallery_case(self):
+        self.puzzle.interact()
+        if self.puzzle.gallery_case_open:
+            self.set_screen('gallery_photo')
+        else:
+            self.gallery_input = ''
+            self.set_screen('gallery_lock')
+
+    def add_gallery_digit(self, digit):
+        if len(self.gallery_input) < 3:
+            self.gallery_input += digit
+            self.message = ''
+
+    def delete_gallery_digit(self):
+        self.gallery_input = self.gallery_input[:-1]
+        self.message = ''
+
+    def submit_gallery_code(self):
+        if self.puzzle.unlock_gallery_case(self.gallery_input):
+            self.view.play_sound('lock')
+            self.set_screen('play')
+            self.message = '보관함이 열렸다. E로 안을 확인해 보자.'
+        elif len(self.gallery_input) == 3:
+            self.message = '번호가 맞지 않아. 표찰과 인화 목록을 다시 보자.'
+        else:
+            self.message = '번호 세 자리를 입력해야 해.'
+
     def back(self):
         if self.screen == 'slots':
             self.set_screen('title')
@@ -203,7 +236,7 @@ class LodgeScene:
             self.set_screen(self.settings_parent)
         elif self.screen == 'journal':
             self.set_screen('inventory')
-        elif self.screen in ('pause', 'inventory'):
+        elif self.screen in ('pause', 'inventory', 'gallery_lock', 'gallery_photo'):
             self.set_screen('play')
         elif self.screen == 'play':
             self.set_screen('pause')
@@ -247,6 +280,23 @@ class LodgeScene:
             if self.journal_page + 1 < len(self.puzzle.journal):
                 controls.append(((594, 84, 738, 128), '다음 기록', lambda: self.turn_journal_page(1)))
             return controls
+        elif self.screen == 'gallery_lock':
+            controls = [
+                ((62, 86, 215, 130), '닫기 [Esc]', self.back),
+                ((230, 86, 401, 130), '소지품 [Tab]', lambda: self.set_screen('inventory')),
+            ]
+            keys = [(str(digit), lambda digit=digit: self.add_gallery_digit(str(digit)))
+                    for digit in range(1, 10)]
+            keys.extend([('지우기', self.delete_gallery_digit),
+                         ('0', lambda: self.add_gallery_digit('0')),
+                         ('확인', self.submit_gallery_code)])
+            for index, (label, action) in enumerate(keys):
+                row, column = divmod(index, 3)
+                x, y = 435 + column * 90, 353 - row * 54
+                controls.append(((x, y, x + 82, y + 46), label, action))
+            return controls
+        elif self.screen == 'gallery_photo':
+            return [((62, 86, 248, 130), '닫기 [Esc / Enter]', self.back)]
         else:
             return []
         if self.screen == 'game_over':
@@ -281,7 +331,23 @@ class LodgeScene:
             elif event.key == canvas.SDLK_e and self.thought is None and self.opening.dialogue is None:
                 self.inspect_opening()
             return
-        if event.key == canvas.SDLK_ESCAPE:
+        if self.screen == 'gallery_lock':
+            if event.key in GALLERY_DIGITS:
+                self.add_gallery_digit(GALLERY_DIGITS[event.key])
+            elif event.key == canvas.SDLK_BACKSPACE:
+                self.delete_gallery_digit()
+            elif event.key in (canvas.SDLK_RETURN, canvas.SDLK_KP_ENTER):
+                self.submit_gallery_code()
+            elif event.key == canvas.SDLK_TAB:
+                self.set_screen('inventory')
+            elif event.key == canvas.SDLK_ESCAPE:
+                self.back()
+            return
+        if self.screen == 'gallery_photo' and event.key in (
+            canvas.SDLK_RETURN, canvas.SDLK_SPACE, canvas.SDLK_e, canvas.SDLK_TAB,
+        ):
+            self.back()
+        elif event.key == canvas.SDLK_ESCAPE:
             self.back()
         elif self.screen == 'title' and event.key == canvas.SDLK_RETURN:
             self.choose_slots('new')
@@ -298,7 +364,10 @@ class LodgeScene:
             if event.key == canvas.SDLK_f:
                 self.puzzle.flashlight = not self.puzzle.flashlight
             elif event.key == canvas.SDLK_e:
-                self.show_thought(self.puzzle.interact())
+                if self.puzzle.at_gallery_case:
+                    self.inspect_gallery_case()
+                else:
+                    self.show_thought(self.puzzle.interact())
             elif event.key == canvas.SDLK_r:
                 self.restart_puzzle()
 
