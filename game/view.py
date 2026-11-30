@@ -7,7 +7,7 @@ from pico2d import pico2d as sdl
 
 from .dialogue import wrap_text
 from .gallery import (GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
-                      PHOTO_CASE, PHOTO_CASE_RADIUS, VISIT_DAY)
+                      PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY, VISIT_DAY)
 from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, WINDOW
 from .lighting import Lighting
 
@@ -121,7 +121,7 @@ class GameView:
         canvas.draw_rectangle(x - 8, y - 22, x + width + 8, y + height + 8, 202, 187, 157, filled=True)
         image = self.image(ASSETS / 'art' / 'gallery_photo.png')
         image.draw(x + width // 2, y + height // 2, width, height)
-        self.font(14).draw(x, y - 12, f'10. {VISIT_DAY:02d}', (68, 52, 40))
+        self.font(14).draw(x, y - 12, f'촬영 10.{VISIT_DAY:02d}', (68, 52, 40))
 
     def draw_gallery_photo_card(self):
         canvas.draw_rectangle(50, 68, 750, 524, 19, 22, 28, filled=True)
@@ -168,8 +168,8 @@ class GameView:
         player = puzzle.player
         distance = min((
             hypot(watcher.x - player.x, watcher.y - player.y)
-            for watcher in puzzle.watchers
-            if listening and watcher.room == puzzle.room and watcher.active
+            for watcher in puzzle.monsters
+            if listening and watcher.kind == 'watcher' and watcher.room == puzzle.room and watcher.active
             and watcher.moving and not puzzle.observed(watcher)
         ), default=360)
         volume = round(72 * max(0.0, 1 - distance / 360))
@@ -390,19 +390,29 @@ class GameView:
             self.draw_gallery_props(puzzle.gallery_case_open, GALLERY_PHOTO in puzzle.items)
 
         hidden = []
-        for watcher in sorted(puzzle.watchers, key=lambda actor: -actor.y):
-            if not watcher.active or watcher.room != puzzle.room:
+        lit_shades = []
+        for monster in sorted(puzzle.monsters, key=lambda actor: -actor.y):
+            if not monster.active or monster.room != puzzle.room:
                 continue
-            if puzzle.light_at(watcher.x, watcher.y):
-                self.draw_actor(watcher, 'watcher', 64)
+            if puzzle.light_at(monster.x, monster.y):
+                shade_lit = puzzle.shade_lit(monster)
+                self.draw_actor(monster, monster.kind, 56 if shade_lit else 64)
+                if shade_lit:
+                    lit_shades.append(monster)
             else:
-                hidden.append(watcher)
+                hidden.append(monster)
 
         self.lighting.draw(puzzle)
-        for watcher in hidden:
-            x, y = round(watcher.x), round(watcher.y) + 28
-            canvas.draw_rectangle(x - 4, y, x - 3, y + 1, 208, 191, 150, filled=True)
-            canvas.draw_rectangle(x + 3, y, x + 4, y + 1, 208, 191, 150, filled=True)
+        for shade in lit_shades:
+            x, y = round(shade.x), round(shade.y)
+            canvas.draw_line(x - 7, y - 4, x + 7, y - 4, 153, 129, 192)
+        for monster in hidden:
+            x, y = round(monster.x), round(monster.y) + 28
+            if monster.kind == 'shade':
+                canvas.draw_line(x, y - 2, x, y + 2, 177, 157, 204)
+            else:
+                canvas.draw_rectangle(x - 4, y, x - 3, y + 1, 208, 191, 150, filled=True)
+                canvas.draw_rectangle(x + 3, y, x + 4, y + 1, 208, 191, 150, filled=True)
         self.draw_actor(puzzle.player, 'protagonist', 56)
 
         canvas.draw_rectangle(0, 552, WIDTH, HEIGHT, 17, 19, 23, filled=True)
@@ -417,10 +427,13 @@ class GameView:
                 if rect == BATH_DOOR and not puzzle.bath_unlocked:
                     label = '공용 욕실 (잠김)'
                 self.text(rect[0], min(rect[1] - 10, 537), label, 14)
-        for point, _, _, _ in INSPECTIONS.get(puzzle.room, ()):
-            if (hypot(puzzle.player.x - point[0], puzzle.player.y - point[1]) <= 95
-                    and puzzle.light_at(*point)):
+        for point, key, _, _ in INSPECTIONS.get(puzzle.room, ()):
+            distance = hypot(puzzle.player.x - point[0], puzzle.player.y - point[1])
+            if distance <= 95 and puzzle.light_at(*point):
                 self.draw_sparkle(point, puzzle.player.animation_time)
+            if key == PRINT_LIST_KEY and distance <= 43:
+                prompt = 'E 인화 목록' if puzzle.light_at(*point) == 2 else '목록을 바라보고 E'
+                self.text(point[0] - 79, point[1] - 66, prompt, 15)
         if puzzle.room == 'upstairs' and hypot(
             puzzle.player.x - PHOTO_CASE[0], puzzle.player.y - PHOTO_CASE[1],
         ) <= PHOTO_CASE_RADIUS + 40:

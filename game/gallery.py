@@ -1,7 +1,8 @@
 # Positions sit just in front of the fixtures in the gallery background.
 GUIDE_POINT = (212, 145)
 LOCATION_POINT = (235, 450)
-PRINT_LIST_POINT = (458, 410)
+PRINT_LIST_POINT = (593, 442)
+PRINT_LIST_KEY = 'gallery_print_list'
 PHOTO_CASE = (572, 124)
 PHOTO_CASE_RADIUS = 48
 
@@ -18,9 +19,9 @@ GALLERY_PHOTO_NOTE = (
 GALLERY_INSPECTIONS = (
     (GUIDE_POINT, 'gallery_guide', '계단 안내판',
      f'10월 {VISIT_DAY + 1}일 안내. 방문 기념사진 원본은 갤러리 보관함에서 찾아가세요. '
-     '동생이 별장에 온 건 어제였지. 어제 찍은 사진부터 찾아보자.'),
+     '동생이 별장에 온 건 어제였지. 위층에도 들렀다면 어제 찍은 사진에 있을지도 몰라.'),
     (LOCATION_POINT, 'gallery_location', '촬영 장소 표찰',
      f'목재 전시대 앞 · 촬영 장소 {LOCATION_NUMBER}번. 이 위치에서 방문객 기념사진을 찍는 모양이다.'),
-    (PRINT_LIST_POINT, 'gallery_print_list', '날짜별 인화 목록',
+    (PRINT_LIST_POINT, PRINT_LIST_KEY, '날짜별 인화 목록',
      '10월 촬영분\n' + '      '.join(PRINT_LABELS[:2]) + '\n' + '      '.join(PRINT_LABELS[2:])),
 )

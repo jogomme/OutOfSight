@@ -3,13 +3,15 @@ from heapq import heappop, heappush
 from math import cos, hypot, radians
 
 from .gallery import (GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO,
-                      GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS)
+                      GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY)
 from .navigation import next_waypoint
 
 
 WIDTH, HEIGHT = 800, 600
 PLAYER_SPEED = 200
 WATCHER_SPEED = 55
+SHADE_SPEED = 46
+SHADE_RETREAT_SPEED = 42
 VIEW_DISTANCE = 430
 VIEW_LIMIT = cos(radians(45))
 PLATE = (500, 288, 572, 372)
@@ -45,6 +47,14 @@ PATROLS = (
     (('dining', 620, 432), ('hall', 460, 345)),
     (('dining', 540, 460), ('dining', 620, 280), ('kitchen', 570, 200)),
     (('bath', 350, 430), ('bath', 430, 185), ('hall', 620, 151)),
+)
+GALLERY_MONSTER_STARTS = (
+    ('watcher', (290, 335), (32, 205, 370, 568)),
+    ('shade', (690, 360), (410, 235, 768, 568)),
+)
+GALLERY_PATROLS = (
+    (('upstairs', 290, 335), ('upstairs', 300, 430), ('upstairs', 105, 470)),
+    (('upstairs', 690, 360), ('upstairs', 606, 292), ('upstairs', 445, 435)),
 )
 START = (436, 188)
 FIRST_ENCOUNTER = (500, 245)
@@ -152,9 +162,11 @@ class Actor:
 
 
 @dataclass
-class Watcher(Actor):
+class Monster(Actor):
     room: str = 'hall'
     active: bool = False
+    kind: str = 'watcher'
+    territory: tuple[int, int, int, int] | None = None
     patrol_index: int = 0
     wait_remaining: float = 0.0
     waypoint: tuple[float, float] | None = None
@@ -170,7 +182,11 @@ def portal_center(rect):
 class FirstPuzzle:
     def __init__(self):
         self.player = Actor(*START, 12)
-        self.watchers = [Watcher(x, y, 10, room=room) for room, x, y in WATCHER_STARTS]
+        self.watchers = [Monster(x, y, 10, room=room) for room, x, y in WATCHER_STARTS]
+        self.gallery_monsters = [
+            Monster(*position, 10, room='upstairs', kind=kind, territory=territory)
+            for kind, position, territory in GALLERY_MONSTER_STARTS
+        ]
         self.room = 'hall'
         self.solved = False
         self.flashlight = True
@@ -184,8 +200,15 @@ class FirstPuzzle:
         # The first Watcher's activation is already persisted in the save.
         return self.watchers[0].active
 
+    @property
+    def monsters(self):
+        return (*self.watchers, *self.gallery_monsters)
+
     def activate_room(self):
-        if self.solved:
+        if self.room == 'upstairs':
+            for monster in self.gallery_monsters:
+                monster.active = True
+        elif self.solved:
             for watcher, (room, _, _) in zip(self.watchers[1:], WATCHER_STARTS[1:]):
                 if room == self.room:
                     watcher.active = True
@@ -239,8 +262,29 @@ class FirstPuzzle:
             return 1
         return 0
 
-    def observed(self, watcher):
-        return watcher.room == self.room and self.light_at(watcher.x, watcher.y) == 2
+    def observed(self, monster):
+        return monster.room == self.room and self.light_at(monster.x, monster.y) == 2
+
+    def shade_lit(self, monster):
+        return monster.kind == 'shade' and self.flashlight and self.observed(monster)
+
+    def monster_walls(self, monster):
+        walls = self.walls_for(monster.room)
+        if monster.territory is None:
+            return walls
+        left, bottom, right, top = monster.territory
+        # Gallery monsters patrol on their side of the partition and away from the landing and drawer.
+        return (*walls, (0, 0, left, HEIGHT), (right, 0, WIDTH, HEIGHT),
+                (left, 0, right, bottom), (left, top, right, HEIGHT))
+
+    def repel_shade(self, shade, dt):
+        dx, dy = shade.x - self.player.x, shade.y - self.player.y
+        shade.route_remaining = 0
+        shade.animation_time += dt
+        shade.move(dx, dy, SHADE_RETREAT_SPEED * dt, self.monster_walls(shade))
+        shade.facing = (-shade.facing[0], -shade.facing[1])
+        if shade.moving and 'shade_light' not in self.journal:
+            self.record_inspection('shade_light', '빛에 물러난 그림자', '손전등 빛이 닿자 그림자가 뒤로 물러났다.')
 
     def record_inspection(self, key, title, message):
         self.journal[key] = (self.room, title, message)
@@ -308,6 +352,8 @@ class FirstPuzzle:
             return '열쇠를 챙겼던 빈 고리다.'
         for point, key, title, message in INSPECTIONS.get(self.room, ()):
             if hypot(x - point[0], y - point[1]) <= 43:
+                if key == PRINT_LIST_KEY and self.light_at(*point) != 2:
+                    return '전시대 쪽을 바라보면 인화 목록을 읽을 수 있을 것 같아.'
                 return self.record_inspection(key, title, message)
         return '근처에 조사할 건 없는 것 같아.'
 
@@ -318,7 +364,7 @@ class FirstPuzzle:
             watcher.active and watcher.room == self.room
             and abs(player.x - watcher.x) <= player.radius + watcher.radius
             and abs(player.y - watcher.y) <= player.radius + watcher.radius
-            for watcher in self.watchers
+            for watcher in self.monsters
         )
 
     def update(self, horizontal, vertical, turn_only, dt, transition=None):
@@ -340,10 +386,10 @@ class FirstPuzzle:
                 self.enter_room(room, arrival)
                 break
 
-        for index, watcher in enumerate(self.watchers):
+        for monster, patrol in zip(self.monsters, (*PATROLS, *GALLERY_PATROLS)):
             if self.caught:
                 return
-            self.update_watcher(watcher, PATROLS[index], dt)
+            self.update_monster(monster, patrol, dt)
 
     def enter_room(self, room, arrival):
         self.room = room
@@ -371,6 +417,8 @@ class FirstPuzzle:
                 continue
             for link in self.exits(current):
                 trigger, destination, arrival, _ = link
+                if destination == 'upstairs':
+                    continue
                 center = portal_center(trigger)
                 distance = cost + hypot(center[0] - point[0], center[1] - point[1]) + 1
                 key = destination, arrival
@@ -379,54 +427,63 @@ class FirstPuzzle:
                     heappush(frontier, (distance, destination, arrival, first or link))
         return result
 
-    def update_watcher(self, watcher, patrol, dt):
-        if not watcher.active or self.observed(watcher):
-            watcher.route_remaining = 0
+    def update_monster(self, monster, patrol, dt):
+        if not monster.active or (monster.territory is not None and self.room != monster.room):
+            return
+        if monster.kind == 'watcher' and self.observed(monster):
+            monster.route_remaining = 0
+            return
+        if self.shade_lit(monster):
+            self.repel_shade(monster, dt)
             return
 
-        distance, goal, portal = self.route_to(watcher, self.room, (self.player.x, self.player.y))
-        chasing = distance <= CHASE_DISTANCE
+        target = (self.player.x, self.player.y)
+        distance, goal, portal = self.route_to(monster, self.room, target)
+        chasing = distance <= CHASE_DISTANCE and (
+            monster.territory is None or contains(monster.territory, *target)
+        )
         if not chasing:
-            if watcher.wait_remaining > 0:
-                watcher.wait_remaining = max(0, watcher.wait_remaining - dt)
-                watcher.moving = False
-                watcher.animation_time += dt
+            if monster.wait_remaining > 0:
+                monster.wait_remaining = max(0, monster.wait_remaining - dt)
+                monster.moving = False
+                monster.animation_time += dt
                 return
-            room, x, y = patrol[watcher.patrol_index]
-            _, goal, portal = self.route_to(watcher, room, (x, y))
-            if watcher.room == room and hypot(x - watcher.x, y - watcher.y) < 1:
-                watcher.patrol_index = (watcher.patrol_index + 1) % len(patrol)
-                watcher.wait_remaining = PATROL_WAIT
+            room, x, y = patrol[monster.patrol_index]
+            _, goal, portal = self.route_to(monster, room, (x, y))
+            if monster.room == room and hypot(x - monster.x, y - monster.y) < 1:
+                monster.patrol_index = (monster.patrol_index + 1) % len(patrol)
+                monster.wait_remaining = PATROL_WAIT
                 goal = None
 
-        watcher.animation_time += dt
-        watcher.moving = False
+        monster.animation_time += dt
+        monster.moving = False
         if goal is None:
             return
 
-        walls = self.walls_for(watcher.room)
-        route_goal = (watcher.room, portal, walls, chasing, None if chasing else goal)
-        watcher.route_remaining -= dt
-        if watcher.route_remaining <= 0 or watcher.route_goal != route_goal:
-            watcher.waypoint = next_waypoint(watcher, goal, walls, WIDTH, HEIGHT, intersects_segment)
-            watcher.route_remaining = 0.15
-            watcher.route_goal = route_goal
+        walls = self.monster_walls(monster)
+        route_goal = (monster.room, portal, walls, chasing, None if chasing else goal)
+        monster.route_remaining -= dt
+        if monster.route_remaining <= 0 or monster.route_goal != route_goal:
+            monster.waypoint = next_waypoint(monster, goal, walls, WIDTH, HEIGHT, intersects_segment)
+            monster.route_remaining = 0.15
+            monster.route_goal = route_goal
 
-        if watcher.waypoint is not None:
-            dx, dy = watcher.waypoint[0] - watcher.x, watcher.waypoint[1] - watcher.y
-            step = min(WATCHER_SPEED * dt, hypot(dx, dy))
+        if monster.waypoint is not None:
+            dx, dy = monster.waypoint[0] - monster.x, monster.waypoint[1] - monster.y
+            speed = SHADE_SPEED if monster.kind == 'shade' else WATCHER_SPEED
+            step = min(speed * dt, hypot(dx, dy))
             if chasing and portal is None:
-                step = min(step, max(0, distance - watcher.radius - self.player.radius))
+                step = min(step, max(0, distance - monster.radius - self.player.radius))
             if step:
-                watcher.move(dx, dy, step, walls)
+                monster.move(dx, dy, step, walls)
 
-        if portal is not None and contains(portal[0], watcher.x, watcher.y):
+        if portal is not None and contains(portal[0], monster.x, monster.y):
             _, destination, arrival, _ = portal
-            reach = watcher.radius + self.player.radius
+            reach = monster.radius + self.player.radius
             if (destination == self.room and abs(arrival[0] - self.player.x) <= reach
                     and abs(arrival[1] - self.player.y) <= reach):
                 # The arrival point is a shared doorway, so give the player room to step aside.
                 return
-            watcher.room = destination
-            watcher.x, watcher.y = arrival
-            watcher.route_remaining = 0
+            monster.room = destination
+            monster.x, monster.y = arrival
+            monster.route_remaining = 0

@@ -3,9 +3,15 @@ from math import hypot, isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .first_puzzle import BATH_KEY, FirstPuzzle, HEIGHT, PATROLS, PORTALS, WIDTH
+from .first_puzzle import (
+    BATH_KEY, FirstPuzzle, GALLERY_PATROLS, HEIGHT, PATROLS, PORTALS, WATCHER_STARTS, WIDTH,
+)
 from .gallery import GALLERY_PHOTO
 from .opening import PHONE_ITEM
+
+
+def monster_behavior(monster):
+    return [monster.room, monster.active, monster.patrol_index, monster.wait_remaining]
 
 
 def save_game(path, puzzle, show_hints):
@@ -13,16 +19,16 @@ def save_game(path, puzzle, show_hints):
         return [actor.x, actor.y, *actor.facing, actor.animation_time, actor.moving]
 
     data = {
-        'version': 5,
+        'version': 6,
         'gallery_case_open': puzzle.gallery_case_open,
         'journal': puzzle.journal,
         'bath_unlocked': puzzle.bath_unlocked,
         'room': puzzle.room,
         'player': actor_state(puzzle.player),
         'watchers': [actor_state(watcher) for watcher in puzzle.watchers],
-        'watcher_behavior': [
-            [watcher.room, watcher.active, watcher.patrol_index, watcher.wait_remaining]
-            for watcher in puzzle.watchers
+        'watcher_behavior': [monster_behavior(watcher) for watcher in puzzle.watchers],
+        'gallery_monsters': [
+            [actor_state(monster), monster_behavior(monster)] for monster in puzzle.gallery_monsters
         ],
         'solved': puzzle.solved,
         'flashlight': puzzle.flashlight,
@@ -41,9 +47,49 @@ def save_game(path, puzzle, show_hints):
             temporary.unlink(missing_ok=True)
 
 
+def restore_actor(actor, state):
+    x, y, dx, dy, time, moving = state
+    if not all(type(value) in (float, int) and isfinite(value) for value in (x, y, dx, dy, time)):
+        raise ValueError('Invalid actor state')
+    if not (0 <= x < WIDTH and 0 <= y < HEIGHT and time >= 0 and abs(hypot(dx, dy) - 1) < 0.001):
+        raise ValueError('Invalid actor coordinates')
+    if type(moving) is not bool:
+        raise ValueError('Invalid animation state')
+    actor.x, actor.y, actor.facing, actor.animation_time, actor.moving = x, y, (dx, dy), time, moving
+
+
+def restore_monster_behavior(monster, patrol, state):
+    room, active, index, wait = state
+    if room not in PORTALS or type(active) is not bool or type(index) is not int:
+        raise ValueError('Invalid monster behavior')
+    if not 0 <= index < len(patrol) or type(wait) not in (int, float) or not isfinite(wait) or wait < 0:
+        raise ValueError('Invalid monster patrol')
+    monster.room, monster.active, monster.patrol_index, monster.wait_remaining = state
+
+
+def restore_legacy_gallery(puzzle):
+    player = puzzle.player
+    for watcher, (room, x, y), patrol in zip(puzzle.watchers, WATCHER_STARTS, PATROLS):
+        if watcher.room == 'upstairs':
+            # The new gallery has its own monsters. Return followers from old saves to their home floor.
+            watcher.room = room
+            if puzzle.room == room and hypot(x - player.x, y - player.y) < 90:
+                available = [(x, y), *((px, py) for patrol_room, px, py in patrol if patrol_room == room)]
+                x, y = max(available, key=lambda point: hypot(point[0] - player.x, point[1] - player.y))
+            watcher.x, watcher.y = x, y
+
+    if puzzle.room == 'upstairs':
+        for monster, patrol in zip(puzzle.gallery_monsters, GALLERY_PATROLS):
+            if hypot(monster.x - player.x, monster.y - player.y) < 90:
+                _, monster.x, monster.y = max(
+                    patrol, key=lambda point: hypot(point[1] - player.x, point[2] - player.y),
+                )
+        puzzle.activate_room()
+
+
 def load_game(path):
     data = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(data, dict) or data.get('version') not in (1, 2, 3, 4, 5) or data.get('room') not in PORTALS:
+    if not isinstance(data, dict) or data.get('version') not in (1, 2, 3, 4, 5, 6) or data.get('room') not in PORTALS:
         raise ValueError('Unsupported save file')
 
     puzzle = FirstPuzzle()
@@ -53,31 +99,33 @@ def load_game(path):
     if len(states) != len(actors):
         raise ValueError('Invalid actor count')
     for actor, state in zip(actors, states):
-        x, y, dx, dy, time, moving = state
-        if not all(type(value) in (float, int) and isfinite(value) for value in (x, y, dx, dy, time)):
-            raise ValueError('Invalid actor state')
-        if not (0 <= x < WIDTH and 0 <= y < HEIGHT and time >= 0 and abs(hypot(dx, dy) - 1) < 0.001):
-            raise ValueError('Invalid actor coordinates')
-        if type(moving) is not bool:
-            raise ValueError('Invalid animation state')
-        actor.x, actor.y, actor.facing, actor.animation_time, actor.moving = x, y, (dx, dy), time, moving
+        restore_actor(actor, state)
 
     if data['version'] >= 2:
         behavior = data['watcher_behavior']
         if len(behavior) != len(puzzle.watchers):
             raise ValueError('Invalid Watcher count')
         for watcher, patrol, state in zip(puzzle.watchers, PATROLS, behavior):
-            room, active, index, wait = state
-            if room not in PORTALS or type(active) is not bool or type(index) is not int:
-                raise ValueError('Invalid Watcher behavior')
-            if not 0 <= index < len(patrol) or type(wait) not in (int, float) or not isfinite(wait) or wait < 0:
-                raise ValueError('Invalid Watcher patrol')
-            watcher.room, watcher.active, watcher.patrol_index, watcher.wait_remaining = state
+            restore_monster_behavior(watcher, patrol, state)
     else:
         # Old saves kept every Watcher in the hall; keep those positions.
         for watcher in puzzle.watchers:
             watcher.room = 'hall'
             watcher.active = True
+
+    if data['version'] >= 6:
+        gallery_states = data['gallery_monsters']
+        if len(gallery_states) != len(puzzle.gallery_monsters):
+            raise ValueError('Invalid gallery monster count')
+        for monster, patrol, (actor_data, behavior_data) in zip(
+            puzzle.gallery_monsters, GALLERY_PATROLS, gallery_states,
+        ):
+            restore_actor(monster, actor_data)
+            restore_monster_behavior(monster, patrol, behavior_data)
+            if monster.room != 'upstairs' or monster.touches(monster.x, monster.y, puzzle.monster_walls(monster)):
+                raise ValueError('Invalid gallery monster coordinates')
+    else:
+        restore_legacy_gallery(puzzle)
 
     for key in ('solved', 'flashlight', 'show_hints'):
         if type(data[key]) is not bool:
