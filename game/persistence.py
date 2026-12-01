@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from .first_puzzle import (
     BATH_KEY, FirstPuzzle, GALLERY_PATROLS, HEIGHT, PATROLS, PORTALS, WATCHER_STARTS, WIDTH,
 )
-from .gallery import BATTERY_CAPACITY, FLASHLIGHT, GALLERY_PHOTO
+from .gallery import BATTERY_CAPACITY, FLASHLIGHT, GALLERY_PHOTO, SPARE_BATTERY
 from .opening import PHONE_ITEM
 
 
@@ -19,7 +19,7 @@ def save_game(path, puzzle, show_hints):
         return [actor.x, actor.y, *actor.facing, actor.animation_time, actor.moving]
 
     data = {
-        'version': 8,
+        'version': 9,
         'gallery_case_open': puzzle.gallery_case_open,
         'journal': puzzle.journal,
         'bath_unlocked': puzzle.bath_unlocked,
@@ -33,6 +33,7 @@ def save_game(path, puzzle, show_hints):
         'solved': puzzle.solved,
         'flashlight': puzzle.flashlight,
         'battery_seconds': puzzle.battery_seconds,
+        'spare_taken': puzzle.spare_taken,
         'items': puzzle.items,
         'show_hints': show_hints,
     }
@@ -90,7 +91,7 @@ def restore_legacy_gallery(puzzle):
 
 def load_game(path):
     data = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(data, dict) or data.get('version') not in range(1, 9) or data.get('room') not in PORTALS:
+    if not isinstance(data, dict) or data.get('version') not in range(1, 10) or data.get('room') not in PORTALS:
         raise ValueError('Unsupported save file')
 
     puzzle = FirstPuzzle()
@@ -133,7 +134,8 @@ def load_game(path):
             raise ValueError('Invalid save option')
     items = data['items']
     if (not isinstance(items, list)
-            or any(item not in ('Guest register', PHONE_ITEM, BATH_KEY, GALLERY_PHOTO, FLASHLIGHT) for item in items)
+            or any(item not in ('Guest register', PHONE_ITEM, BATH_KEY, GALLERY_PHOTO, FLASHLIGHT, SPARE_BATTERY)
+                   for item in items)
             or len(set(items)) != len(items)):
         raise ValueError('Invalid inventory')
     # Versions 1 and 2 allowed the player to enter the bathroom freely.
@@ -175,4 +177,8 @@ def load_game(path):
     elif puzzle.has_flashlight:
         puzzle.battery_seconds = BATTERY_CAPACITY
     puzzle.flashlight = puzzle.has_flashlight and data['flashlight']
+    spare_taken = data.get('spare_taken') if data['version'] >= 9 else False
+    if type(spare_taken) is not bool or (SPARE_BATTERY in items and not spare_taken):
+        raise ValueError('Invalid spare battery state')
+    puzzle.spare_taken = spare_taken
     return puzzle, data['show_hints']

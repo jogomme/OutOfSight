@@ -9,6 +9,7 @@ if not __package__:
 from game.dialogue import Dialogue, Line
 from game.first_puzzle import FIRST_ENCOUNTER, HEIGHT, WIDTH, FirstPuzzle, contains
 from game.framework import run
+from game.gallery import SPARE_BATTERY
 from game.opening import Opening, PHONE_ITEM, WINDOW
 from game.persistence import load_game, save_game
 from game.view import GameView, SKIP_BUTTON
@@ -161,6 +162,19 @@ class LodgeScene:
             self.set_screen('play')
             self.skip_update = True
 
+    def confirm_battery_swap(self):
+        if self.puzzle.can_replace_battery:
+            self.set_screen('confirm_battery_swap')
+        elif self.puzzle.has_flashlight:
+            self.message = '손전등에 새 건전지가 들어 있어.'
+        else:
+            self.message = '교체하려면 먼저 손전등을 찾아야 해.'
+
+    def replace_battery(self):
+        if self.puzzle.replace_battery():
+            self.set_screen('inventory')
+            self.message = '예비 건전지로 교체했다.'
+
     def restart_puzzle(self):
         self.autosave_elapsed = 0.0
         has_phone = PHONE_ITEM in self.puzzle.items
@@ -254,7 +268,7 @@ class LodgeScene:
             self.set_screen(self.retry_parent)
         elif self.screen == 'settings':
             self.set_screen(self.settings_parent)
-        elif self.screen == 'journal':
+        elif self.screen in ('journal', 'confirm_battery_swap'):
             self.set_screen('inventory')
         elif self.screen in ('pause', 'inventory', 'gallery_lock', 'gallery_photo'):
             self.set_screen('play')
@@ -276,6 +290,8 @@ class LodgeScene:
             actions = [('이 슬롯으로 시작', lambda: self.start_in_slot(self.pending_slot)), ('뒤로', self.back)]
         elif self.screen == 'confirm_gallery_retry':
             actions = [('2층 다시 시작', self.retry_gallery), ('취소', self.back)]
+        elif self.screen == 'confirm_battery_swap':
+            actions = [('예비 건전지로 교체', self.replace_battery), ('취소', self.back)]
         elif self.screen == 'game_over':
             actions = []
             if self.save_path and self.save_path.is_file():
@@ -298,7 +314,11 @@ class LodgeScene:
             state = '켜짐' if self.show_hints else '꺼짐'
             actions = [(f'조작 안내 · {state}', self.toggle_hints), ('뒤로', self.back)]
         elif self.screen == 'inventory':
-            actions = [('조사 기록  [J]', self.open_journal), ('뒤로', self.back)]
+            controls = [((62, 116, 311, 155), '조사 기록  [J]', self.open_journal),
+                        ((62, 70, 311, 109), '뒤로', self.back)]
+            if SPARE_BATTERY in self.puzzle.items:
+                controls.append(((453, 116, 738, 155), '예비 건전지로 교체', self.confirm_battery_swap))
+            return controls
         elif self.screen == 'journal':
             controls = [((62, 84, 232, 128), '소지품으로', self.back)]
             if self.journal_page > 0:
@@ -328,9 +348,8 @@ class LodgeScene:
         if self.screen == 'game_over':
             return [((275, 216 - index * 46, 525, 255 - index * 46), label, action)
                     for index, (label, action) in enumerate(actions)]
-        top = 336 if self.screen != 'inventory' else 155
         return [
-            ((62, top - 39 - index * 46, 311, top - index * 46), label, action)
+            ((62, 297 - index * 46, 311, 336 - index * 46), label, action)
             for index, (label, action) in enumerate(actions)
         ]
 

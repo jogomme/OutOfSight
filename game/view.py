@@ -6,9 +6,10 @@ import pico2d as canvas
 from pico2d import pico2d as sdl
 
 from .dialogue import wrap_text
-from .gallery import (BATTERY_CAPACITY, BATTERY_LOW, FLASHLIGHT, FLASHLIGHT_MOUNT,
-                      GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
-                      PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY, VISIT_DAY)
+from .gallery import (BATTERY_CAPACITY, BATTERY_DESK, BATTERY_DRAWER, BATTERY_LOW,
+                      FLASHLIGHT, FLASHLIGHT_MOUNT, GALLERY_INSPECTIONS, GALLERY_PHOTO,
+                      GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY,
+                      SPARE_BATTERY, VISIT_DAY)
 from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, WINDOW
 from .lighting import Lighting
 
@@ -25,6 +26,7 @@ PORTRAITS = {'동생 · 문자': 'sibling', '자동 안내 음성': 'voicemail',
 ITEM_LABELS = {
     'Guest register': '방문 기록부', PHONE_ITEM: '동생의 휴대전화',
     BATH_KEY: '공용 욕실 열쇠', GALLERY_PHOTO: '갤러리 방문 사진', FLASHLIGHT: '손전등',
+    SPARE_BATTERY: '예비 건전지 1세트',
 }
 ROOM_LABELS = {
     'hall': '별장 1층', 'dining': '연회 식당', 'kitchen': '준비 주방',
@@ -80,22 +82,25 @@ class GameView:
 
         backdrop = {
             'pause': 'settings', 'slots': 'title', 'confirm_slot': 'title', 'journal': 'inventory',
-            'confirm_gallery_retry': 'settings',
+            'confirm_gallery_retry': 'settings', 'confirm_battery_swap': 'inventory',
         }.get(scene.screen, scene.screen)
         self.image(ASSETS / 'art' / f'{backdrop}.png').draw(400, 300, WIDTH, HEIGHT)
         title = {
             'title': 'OUT OF SIGHT', 'pause': '일시 정지',
             'inventory': '소지품', 'journal': '조사 기록', 'settings': '설정', 'game_over': 'GAME OVER',
             'slots': '저장 슬롯 선택', 'confirm_slot': '저장 슬롯 확인',
-            'confirm_gallery_retry': '2층부터 다시 시도',
+            'confirm_gallery_retry': '2층부터 다시 시도', 'confirm_battery_swap': '건전지 교체',
         }[scene.screen]
         if scene.screen == 'game_over':
             self.text(267, 350, title, 54)
         else:
             self.text(62, 447, title, 48)
         if scene.screen == 'confirm_gallery_retry':
-            self.text(62, 397, '사진, 보관함, 2층 조사 기록이 손전등을 얻은 시점으로 돌아갑니다.', 18)
-            self.text(62, 367, '1층 진행은 유지됩니다. 저장 슬롯은 지금 덮어쓰지 않습니다.', 18)
+            self.text(62, 405, '사진, 보관함, 2층 조사 기록과 예비 건전지 상태가 초기화됩니다.', 18)
+            self.text(62, 378, '손전등은 완충 상태로 제공되며 1층 진행은 유지됩니다.', 18)
+            self.text(62, 351, '저장 슬롯은 지금 덮어쓰지 않습니다.', 18)
+        if scene.screen == 'confirm_battery_swap':
+            self.text(62, 392, '예비 건전지 한 세트를 사용합니다. 기존 잔량은 사라집니다.', 18)
         if scene.screen == 'inventory':
             items = [ITEM_LABELS[item] for item in scene.puzzle.items]
             for index, item in enumerate(items):
@@ -396,6 +401,10 @@ class GameView:
         self.draw_investigation_props(puzzle)
         if puzzle.room == 'upstairs':
             self.draw_gallery_props(puzzle.gallery_case_open, GALLERY_PHOTO in puzzle.items)
+            left, bottom, right, top = BATTERY_DESK
+            canvas.draw_rectangle(*BATTERY_DESK, 79, 58, 47, filled=True)
+            canvas.draw_rectangle(left + 2, top - 5, right - 1, top - 1, 137, 103, 71, filled=True)
+            canvas.draw_line(left + 5, bottom + 5, left + 5, top - 8, 182, 149, 102)
             x, y = FLASHLIGHT_MOUNT
             canvas.draw_rectangle(x - 14, y - 9, x + 14, y + 9, 119, 94, 66, filled=True)
             if not puzzle.has_flashlight:
@@ -459,6 +468,12 @@ class GameView:
             self.draw_sparkle(PHOTO_CASE, puzzle.player.animation_time)
             if puzzle.at_gallery_case:
                 self.text(510, 94, 'E 사진 보관함', 15)
+        if puzzle.room == 'upstairs':
+            drawer_distance = hypot(puzzle.player.x - BATTERY_DRAWER[0], puzzle.player.y - BATTERY_DRAWER[1])
+            if not puzzle.spare_taken and drawer_distance <= 88:
+                self.draw_sparkle(BATTERY_DRAWER, puzzle.player.animation_time)
+            if puzzle.at_battery_desk:
+                self.text(447, 207, 'E 안내 데스크', 15)
         if puzzle.in_guest_room and 'Guest register' not in puzzle.items:
             self.draw_sparkle((422, 336), puzzle.player.animation_time)
         if puzzle.room == 'dining' and not puzzle.wardrobe_open:

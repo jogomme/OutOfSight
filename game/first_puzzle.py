@@ -2,9 +2,10 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from math import cos, hypot, radians
 
-from .gallery import (BATTERY_CAPACITY, FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS,
-                      GALLERY_ARRIVAL, GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO,
-                      GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY)
+from .gallery import (BATTERY_CAPACITY, BATTERY_DESK_RADIUS, BATTERY_DRAWER,
+                      FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS, GALLERY_ARRIVAL,
+                      GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
+                      PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY, SPARE_BATTERY)
 from .navigation import next_waypoint
 
 
@@ -189,6 +190,7 @@ class FirstPuzzle:
         self.solved = False
         self.flashlight = False
         self.battery_seconds = 0.0
+        self.spare_taken = False
         self.items = []
         self.journal = {}
         self.bath_unlocked = False
@@ -206,8 +208,8 @@ class FirstPuzzle:
             return False
         self.gallery_monsters = self.spawn_gallery_monsters()
         self.gallery_case_open = False
-        if GALLERY_PHOTO in self.items:
-            self.items.remove(GALLERY_PHOTO)
+        self.spare_taken = False
+        self.items = [item for item in self.items if item not in (GALLERY_PHOTO, SPARE_BATTERY)]
         self.journal = {
             key: entry for key, entry in self.journal.items()
             if entry[0] != 'upstairs' or key == 'flashlight_mount'
@@ -302,6 +304,23 @@ class FirstPuzzle:
                 and hypot(self.player.x - FLASHLIGHT_MOUNT[0], self.player.y - FLASHLIGHT_MOUNT[1])
                 <= FLASHLIGHT_RADIUS)
 
+    @property
+    def at_battery_desk(self):
+        return (self.room == 'upstairs'
+                and hypot(self.player.x - BATTERY_DRAWER[0], self.player.y - BATTERY_DRAWER[1])
+                <= BATTERY_DESK_RADIUS)
+
+    @property
+    def can_replace_battery(self):
+        return self.has_flashlight and SPARE_BATTERY in self.items and self.battery_seconds < BATTERY_CAPACITY
+
+    def replace_battery(self):
+        if not self.can_replace_battery:
+            return False
+        self.items.remove(SPARE_BATTERY)
+        self.battery_seconds = BATTERY_CAPACITY
+        return True
+
     def shade_lit(self, monster):
         return monster.kind == 'shade' and self.flashlight and self.observed(monster)
 
@@ -354,7 +373,16 @@ class FirstPuzzle:
             self.battery_seconds = BATTERY_CAPACITY
             return self.record_inspection(
                 'flashlight_mount', '비상 손전등',
-                '정전 시 사용… 비상 손전등이다. 챙겨 두자. [F]로 켜고 끌 수 있어.',
+                '정전 시 사용. 예비 건전지는 안내 데스크 서랍에 있다고 적혀 있어. [F]로 켜고 끌 수 있어.',
+            )
+        if self.at_battery_desk:
+            if self.spare_taken:
+                return '안내 데스크 서랍은 비어 있어.'
+            self.spare_taken = True
+            self.items.append(SPARE_BATTERY)
+            return self.record_inspection(
+                'battery_desk', '안내 데스크 서랍',
+                '예비 건전지 한 세트가 들어 있어. 소지품에서 교체할 수 있겠다.',
             )
         if (self.room == 'dining' and not self.wardrobe_open
                 and x < WARDROBE_HANDLE[0] and hypot(x - WARDROBE_HANDLE[0], y - WARDROBE_HANDLE[1]) <= 62):
