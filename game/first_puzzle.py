@@ -3,7 +3,7 @@ from heapq import heappop, heappush
 from math import cos, hypot, radians
 
 from .gallery import (FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS,
-                      GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO,
+                      GALLERY_ARRIVAL, GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO,
                       GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY)
 from .navigation import next_waypoint
 
@@ -100,7 +100,7 @@ PORTALS = {
         ((712, 258, 746, 344), 'hall', (689, 496), '서비스 복도'),
     ),
     'bath': (((358, 43, 442, 75), 'hall', (623, 115), '서비스 복도'),),
-    'guest': (((685, 173, 735, 258), 'upstairs', (132, 112), '2층 계단'),),
+    'guest': (((685, 173, 735, 258), 'upstairs', GALLERY_ARRIVAL, '2층 계단'),),
     'upstairs': (((92, 42, 172, 82), 'guest', (650, 215), '1층 귀빈실'),),
 }
 
@@ -184,10 +184,7 @@ class FirstPuzzle:
     def __init__(self):
         self.player = Actor(*START, 12)
         self.watchers = [Monster(x, y, 10, room=room) for room, x, y in WATCHER_STARTS]
-        self.gallery_monsters = [
-            Monster(*position, 10, room='upstairs', kind=kind, territory=territory)
-            for kind, position, territory in GALLERY_MONSTER_STARTS
-        ]
+        self.gallery_monsters = self.spawn_gallery_monsters()
         self.room = 'hall'
         self.solved = False
         self.flashlight = False
@@ -195,6 +192,29 @@ class FirstPuzzle:
         self.journal = {}
         self.bath_unlocked = False
         self.gallery_case_open = False
+
+    @staticmethod
+    def spawn_gallery_monsters():
+        return [
+            Monster(*position, 10, room='upstairs', kind=kind, territory=territory)
+            for kind, position, territory in GALLERY_MONSTER_STARTS
+        ]
+
+    def retry_gallery(self):
+        if self.room != 'upstairs' or not self.has_flashlight:
+            return False
+        self.gallery_monsters = self.spawn_gallery_monsters()
+        self.gallery_case_open = False
+        if GALLERY_PHOTO in self.items:
+            self.items.remove(GALLERY_PHOTO)
+        self.journal = {
+            key: entry for key, entry in self.journal.items()
+            if entry[0] != 'upstairs' or key == 'flashlight_mount'
+        }
+        self.flashlight = False
+        self.player = Actor(*GALLERY_ARRIVAL, self.player.radius, (0, 1))
+        self.activate_room()
+        return True
 
     @property
     def wardrobe_open(self):

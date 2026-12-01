@@ -1,5 +1,6 @@
 # Positions sit just in front of the fixtures in the gallery background.
 FLASHLIGHT = 'Flashlight'
+GALLERY_ARRIVAL = (132, 112)
 FLASHLIGHT_MOUNT = (128, 152)
 FLASHLIGHT_RADIUS = 42
 GUIDE_POINT = (212, 145)

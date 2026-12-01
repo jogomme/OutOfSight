@@ -79,17 +79,22 @@ class GameView:
 
         backdrop = {
             'pause': 'settings', 'slots': 'title', 'confirm_slot': 'title', 'journal': 'inventory',
+            'confirm_gallery_retry': 'settings',
         }.get(scene.screen, scene.screen)
         self.image(ASSETS / 'art' / f'{backdrop}.png').draw(400, 300, WIDTH, HEIGHT)
         title = {
             'title': 'OUT OF SIGHT', 'pause': '일시 정지',
             'inventory': '소지품', 'journal': '조사 기록', 'settings': '설정', 'game_over': 'GAME OVER',
             'slots': '저장 슬롯 선택', 'confirm_slot': '저장 슬롯 확인',
+            'confirm_gallery_retry': '2층부터 다시 시도',
         }[scene.screen]
         if scene.screen == 'game_over':
             self.text(267, 350, title, 54)
         else:
             self.text(62, 447, title, 48)
+        if scene.screen == 'confirm_gallery_retry':
+            self.text(62, 397, '사진, 보관함, 2층 조사 기록이 손전등을 얻은 시점으로 돌아갑니다.', 18)
+            self.text(62, 367, '1층 진행은 유지됩니다. 저장 슬롯은 지금 덮어쓰지 않습니다.', 18)
         if scene.screen == 'inventory':
             items = [ITEM_LABELS[item] for item in scene.puzzle.items]
             for index, item in enumerate(items):

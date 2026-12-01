@@ -33,6 +33,7 @@ class LodgeScene:
         )
         self.active_slot = None
         self.pending_slot = None
+        self.retry_parent = None
         self.slot_mode = 'new'
         self.autosave_elapsed = 0.0
         self.puzzle = FirstPuzzle()
@@ -143,6 +144,23 @@ class LodgeScene:
             if message:
                 self.show_thought(message)
 
+    @property
+    def can_retry_gallery(self):
+        return self.puzzle.room == 'upstairs' and self.puzzle.has_flashlight
+
+    def confirm_gallery_retry(self):
+        if self.can_retry_gallery:
+            self.retry_parent = self.screen
+            self.set_screen('confirm_gallery_retry')
+
+    def retry_gallery(self):
+        if self.puzzle.retry_gallery():
+            self.autosave_elapsed = 0.0
+            self.gallery_input = ''
+            self.journal_page = 0
+            self.set_screen('play')
+            self.skip_update = True
+
     def restart_puzzle(self):
         self.autosave_elapsed = 0.0
         has_phone = PHONE_ITEM in self.puzzle.items
@@ -232,6 +250,8 @@ class LodgeScene:
             self.set_screen('title')
         elif self.screen == 'confirm_slot':
             self.set_screen('slots')
+        elif self.screen == 'confirm_gallery_retry':
+            self.set_screen(self.retry_parent)
         elif self.screen == 'settings':
             self.set_screen(self.settings_parent)
         elif self.screen == 'journal':
@@ -254,18 +274,24 @@ class LodgeScene:
             actions.append(('뒤로', self.back))
         elif self.screen == 'confirm_slot':
             actions = [('이 슬롯으로 시작', lambda: self.start_in_slot(self.pending_slot)), ('뒤로', self.back)]
+        elif self.screen == 'confirm_gallery_retry':
+            actions = [('2층 다시 시작', self.retry_gallery), ('취소', self.back)]
         elif self.screen == 'game_over':
             actions = []
             if self.save_path and self.save_path.is_file():
                 actions.append(('이어하기', self.load))
+            if self.can_retry_gallery:
+                actions.append(('2층부터 다시 시도', self.confirm_gallery_retry))
             actions.extend([
                 ('첫 퍼즐 다시 시도', self.restart_puzzle),
                 ('타이틀로 돌아가기', lambda: self.set_screen('title')),
             ])
         elif self.screen == 'pause':
+            retry = (('2층부터 다시 시도', self.confirm_gallery_retry) if self.can_retry_gallery
+                     else ('퍼즐 다시 시작', self.restart_puzzle))
             actions = [
                 ('게임으로 돌아가기', self.back), ('저장하기', self.save), ('불러오기', self.load),
-                ('설정', self.settings), ('퍼즐 다시 시작', self.restart_puzzle),
+                ('설정', self.settings), retry,
                 ('타이틀로 돌아가기', lambda: self.set_screen('title')),
             ]
         elif self.screen == 'settings':
@@ -369,7 +395,10 @@ class LodgeScene:
                 else:
                     self.show_thought(self.puzzle.interact())
             elif event.key == canvas.SDLK_r:
-                self.restart_puzzle()
+                if self.can_retry_gallery:
+                    self.confirm_gallery_retry()
+                else:
+                    self.restart_puzzle()
 
     def update(self, dt):
         if self.fade_elapsed is not None:
