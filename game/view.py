@@ -6,6 +6,7 @@ import pico2d as canvas
 from pico2d import pico2d as sdl
 
 from .dialogue import wrap_text
+from .ending import JOIN_NOTE, STORE_POINT
 from .gallery import (BATTERY_CAPACITY, BATTERY_DESK, BATTERY_DRAWER, BATTERY_LOW, BATTERY_SWAP_HOLD,
                       FLASHLIGHT, FLASHLIGHT_MOUNT, GALLERY_INSPECTIONS, GALLERY_PHOTO,
                       GALLERY_PHOTO_NOTE, PARTITION_CONTROL, PARTITION_LABELS, PARTITION_WALLS,
@@ -23,7 +24,7 @@ ASSETS = Path(__file__).resolve().parent
 OPENING_ART = ASSETS / 'art' / 'opening'
 INK = (236, 222, 190)
 SKIP_BUTTON = (666, 546, 780, 581)
-PORTRAITS = {'동생 · 문자': 'sibling', '자동 안내 음성': 'voicemail', '전화 연결음': 'voicemail'}
+PORTRAITS = {'동생': 'sibling', '동생 · 문자': 'sibling', '자동 안내 음성': 'voicemail', '전화 연결음': 'voicemail'}
 ITEM_LABELS = {
     'Guest register': '방문 기록부', PHONE_ITEM: '동생의 휴대전화',
     BATH_KEY: '공용 욕실 열쇠', GALLERY_PHOTO: '갤러리 방문 사진', FLASHLIGHT: '손전등',
@@ -71,13 +72,18 @@ class GameView:
                 canvas.draw_rectangle(*SKIP_BUTTON, 165, 130, 92)
                 self.text(682, 564, '건너뛰기', 17)
             return
-        if scene.screen in ('play', 'gallery_lock', 'gallery_photo'):
+        if scene.screen in ('play', 'gallery_lock', 'gallery_case', 'gallery_photo', 'gallery_note', 'knocking'):
             self.draw_play(scene)
-            if scene.screen == 'gallery_lock':
+            if scene.screen == 'knocking':
+                canvas.draw_rectangle(43, 25, 265, 67, 20, 22, 27, filled=True)
+                self.text(56, 46, '똑  ' * scene.knocks, 22)
+            elif scene.screen == 'gallery_lock':
                 self.draw_gallery_lock(scene)
             elif scene.screen == 'gallery_photo':
                 self.draw_gallery_photo_card()
-            if scene.screen != 'play':
+            elif scene.screen in ('gallery_case', 'gallery_note'):
+                self.draw_gallery_contents(scene.screen)
+            if scene.screen not in ('play', 'knocking'):
                 self.draw_buttons(scene)
             return
 
@@ -117,6 +123,20 @@ class GameView:
             canvas.draw_rectangle(*rectangle, 23, 27, 32, filled=True)
             canvas.draw_rectangle(*rectangle, 136, 109, 74)
             self.text(rectangle[0] + 13, rectangle[1] + 20, label)
+
+    def draw_gallery_contents(self, screen):
+        canvas.draw_rectangle(50, 68, 750, 524, 19, 22, 28, filled=True)
+        canvas.draw_rectangle(50, 68, 750, 524, 165, 130, 92)
+        if screen == 'gallery_case':
+            self.text(75, 476, '열린 사진 보관함', 31)
+            self.draw_photo_print(212, 399, 117, 78)
+            canvas.draw_rectangle(551, 379, 608, 428, 170, 149, 105, filled=True)
+            canvas.draw_line(556, 421, 603, 382, 104, 88, 71)
+        else:
+            self.text(75, 476, '동생의 합류 쪽지', 31)
+            for row, text in enumerate(wrap_text(JOIN_NOTE, lambda text: self.text_width(text, 23), 600)):
+                self.text(75, 370 - 42 * row, text, 23)
+            self.text(75, 242, '동생 글씨야. 준비 주방 옆 보관실부터 가 보자.', 19)
 
     def draw_gallery_lock(self, scene):
         canvas.draw_rectangle(50, 68, 750, 524, 19, 22, 28, filled=True)
@@ -166,7 +186,7 @@ class GameView:
 
     def sound(self, cue):
         if cue not in self.sounds:
-            sound = OPENING_ART / f'{cue}.wav'
+            sound = (ASSETS / 'art' if cue == 'store_knock' else OPENING_ART) / f'{cue}.wav'
             self.sounds[cue] = canvas.load_wav(str(sound))
         return self.sounds[cue]
 
@@ -522,6 +542,12 @@ class GameView:
             self.draw_sparkle((422, 336), puzzle.player.animation_time)
         if puzzle.room == 'dining' and not puzzle.wardrobe_open:
             self.draw_sparkle(WARDROBE_HANDLE, puzzle.player.animation_time)
+        if puzzle.room == 'kitchen':
+            x, y = STORE_POINT
+            canvas.draw_rectangle(x - 16, y + 1, x + 15, y + 13, 107, 82, 60, filled=True)
+            canvas.draw_rectangle(x + 3, y + 4, x + 8, y + 8, 172, 144, 100, filled=True)
+            if puzzle.at_store and puzzle.has_join_note and not puzzle.reunited:
+                self.text(598, y - 11, 'E 세 번 두드리기', 15)
         if puzzle.room == 'hall':
             self.draw_hall_signs(puzzle.player)
             self.draw_sparkle((536, 330), puzzle.player.animation_time)

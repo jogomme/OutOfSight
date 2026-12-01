@@ -7,6 +7,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from game.dialogue import Dialogue, Line
+from game.ending import REUNION_KEY, REUNION_LINES
 from game.first_puzzle import FIRST_ENCOUNTER, HEIGHT, WIDTH, FirstPuzzle, contains
 from game.framework import run
 from game.gallery import BATTERY_SWAP_HOLD, SPARE_BATTERY
@@ -46,6 +47,7 @@ class LodgeScene:
         self.opening = None
         self.skip_update = False
         self.thought = None
+        self.after_thought = None
         self.journal_page = 0
         self.gallery_input = ''
         self.fade_elapsed = None
@@ -57,6 +59,7 @@ class LodgeScene:
         self.screen = screen
         self.message = ''
         self.thought = None
+        self.after_thought = None
 
     def start(self):
         self.autosave_elapsed = 0.0
@@ -124,7 +127,11 @@ class LodgeScene:
         if self.thought:
             if self.thought.advance():
                 self.thought = None
+                after = self.after_thought
+                self.after_thought = None
                 self.skip_update = True
+                if after is not None:
+                    after()
             return
         if self.screen != 'opening' or self.opening.dialogue is None:
             return
@@ -140,6 +147,29 @@ class LodgeScene:
     def show_thought(self, message):
         self.battery_hold = None
         self.thought = Dialogue([Line(self.screen, '주인공 · 생각', '생각', message)])
+
+    def knock_on_store(self):
+        self.set_screen('knocking')
+        self.knocks = 1
+        self.knock_elapsed = 0.0
+        self.view.play_sound('store_knock')
+
+    def update_knocks(self, dt):
+        self.knock_elapsed += dt
+        if self.knock_elapsed < 0.3:
+            return
+        self.knock_elapsed -= 0.3
+        if self.knocks < 3:
+            self.knocks += 1
+            self.view.play_sound('store_knock')
+        else:
+            self.view.play_sound('lock')
+            self.set_screen('play')
+            self.thought = Dialogue(REUNION_LINES)
+            self.after_thought = self.finish_reunion
+
+    def finish_reunion(self):
+        self.puzzle.record_inspection(REUNION_KEY, '보관실에서 재회', '동생을 찾았다. 주방 후문으로 함께 나가기로 했다.')
 
     def inspect_opening(self):
         if self.opening.stage == 'window' and self.opening.near(self.opening.exterior, WINDOW):
@@ -264,12 +294,20 @@ class LodgeScene:
         self.journal_page = max(0, min(self.journal_page + step, last_page))
 
     def inspect_gallery_case(self):
-        self.puzzle.interact()
         if self.puzzle.gallery_case_open:
-            self.set_screen('gallery_photo')
+            self.set_screen('gallery_case')
         else:
+            self.puzzle.interact()
             self.gallery_input = ''
             self.set_screen('gallery_lock')
+
+    def inspect_gallery_photo(self):
+        self.puzzle.interact()
+        self.set_screen('gallery_photo')
+
+    def inspect_join_note(self):
+        self.puzzle.read_join_note()
+        self.set_screen('gallery_note')
 
     def add_gallery_digit(self, digit):
         if len(self.gallery_input) < 3:
@@ -301,7 +339,9 @@ class LodgeScene:
             self.set_screen(self.settings_parent)
         elif self.screen in ('journal', 'confirm_battery_swap'):
             self.set_screen('inventory')
-        elif self.screen in ('pause', 'inventory', 'gallery_lock', 'gallery_photo'):
+        elif self.screen in ('gallery_photo', 'gallery_note'):
+            self.set_screen('gallery_case')
+        elif self.screen in ('pause', 'inventory', 'gallery_lock', 'gallery_case'):
             self.set_screen('play')
         elif self.screen == 'play':
             self.set_screen('pause')
@@ -372,8 +412,12 @@ class LodgeScene:
                 x, y = 435 + column * 90, 353 - row * 54
                 controls.append(((x, y, x + 82, y + 46), label, action))
             return controls
-        elif self.screen == 'gallery_photo':
-            return [((62, 86, 248, 130), '닫기 [Esc / Enter]', self.back)]
+        elif self.screen == 'gallery_case':
+            return [((75, 302, 353, 360), '10월 18일 사진 [1]', self.inspect_gallery_photo),
+                    ((439, 302, 717, 360), '10월 19일 쪽지 [2]', self.inspect_join_note),
+                    ((75, 92, 246, 136), '닫기 [Esc]', self.back)]
+        elif self.screen in ('gallery_photo', 'gallery_note'):
+            return [((75, 86, 285, 130), '보관함으로 [Esc]', self.back)]
         else:
             return []
         if self.screen == 'game_over':
@@ -387,7 +431,7 @@ class LodgeScene:
     def handle_event(self, event):
         if event.type == canvas.SDL_KEYUP and event.key == canvas.SDLK_g:
             self.battery_hold = None
-        if self.fade_elapsed is not None:
+        if self.fade_elapsed is not None or self.screen == 'knocking':
             return
         if event.type == canvas.SDL_MOUSEBUTTONDOWN and event.button == canvas.SDL_BUTTON_LEFT:
             x, y = event.x, HEIGHT - 1 - event.y
@@ -421,7 +465,14 @@ class LodgeScene:
             elif event.key == canvas.SDLK_ESCAPE:
                 self.back()
             return
-        if self.screen == 'gallery_photo' and event.key in (
+        if self.screen == 'gallery_case' and event.key in GALLERY_DIGITS:
+            digit = GALLERY_DIGITS[event.key]
+            if digit == '1':
+                self.inspect_gallery_photo()
+            elif digit == '2':
+                self.inspect_join_note()
+            return
+        if self.screen in ('gallery_photo', 'gallery_note') and event.key in (
             canvas.SDLK_RETURN, canvas.SDLK_SPACE, canvas.SDLK_e, canvas.SDLK_TAB,
         ):
             self.back()
@@ -446,7 +497,9 @@ class LodgeScene:
             elif event.key == canvas.SDLK_g:
                 self.begin_battery_swap()
             elif event.key == canvas.SDLK_e:
-                if self.puzzle.at_partition:
+                if self.puzzle.at_store and self.puzzle.has_join_note and not self.puzzle.reunited:
+                    self.knock_on_store()
+                elif self.puzzle.at_partition:
                     self.message = self.puzzle.move_partition()
                 elif self.puzzle.at_gallery_case:
                     self.inspect_gallery_case()
@@ -467,6 +520,9 @@ class LodgeScene:
                 action()
             if self.fade_elapsed >= 2 * FADE_TIME + BLACK_HOLD:
                 self.fade_elapsed = None
+            return
+        if self.screen == 'knocking':
+            self.update_knocks(dt)
             return
         if self.thought:
             self.thought.update(dt)

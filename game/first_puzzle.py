@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from math import cos, hypot, radians
 
+from .ending import JOIN_NOTE, JOIN_NOTE_KEY, LOCKED_STORE, REUNION_KEY, STORE_POINT, STORE_RADIUS
 from .gallery import (BATTERY_CAPACITY, BATTERY_DESK_RADIUS, BATTERY_DRAWER,
                       FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS, GALLERY_ARRIVAL,
                       GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
@@ -220,7 +221,7 @@ class FirstPuzzle:
         self.items = [item for item in self.items if item not in (GALLERY_PHOTO, SPARE_BATTERY)]
         self.journal = {
             key: entry for key, entry in self.journal.items()
-            if entry[0] != 'upstairs' or key == 'flashlight_mount'
+            if (entry[0] != 'upstairs' or key == 'flashlight_mount') and key != REUNION_KEY
         }
         self.flashlight = False
         self.battery_seconds = BATTERY_CAPACITY
@@ -381,8 +382,30 @@ class FirstPuzzle:
         self.record_inspection('gallery_case', '사진 보관함', '번호를 맞춰 사진 보관함을 열었다.')
         return True
 
+    @property
+    def at_store(self):
+        return (self.room == 'kitchen'
+                and hypot(self.player.x - STORE_POINT[0], self.player.y - STORE_POINT[1]) <= STORE_RADIUS)
+
+    @property
+    def has_join_note(self):
+        return JOIN_NOTE_KEY in self.journal
+
+    @property
+    def reunited(self):
+        return REUNION_KEY in self.journal
+
+    def read_join_note(self):
+        if self.at_gallery_case and self.gallery_case_open:
+            self.record_inspection(JOIN_NOTE_KEY, '동생의 합류 쪽지', JOIN_NOTE)
+
     def interact(self):
         x, y = self.player.x, self.player.y
+        if self.at_store:
+            if self.reunited:
+                return '동생과 재회한 보관실이다.'
+            if not self.has_join_note:
+                return self.record_inspection('store_door', '보관실 문', LOCKED_STORE)
         if self.at_gallery_case:
             if not self.gallery_case_open:
                 return self.record_inspection(
