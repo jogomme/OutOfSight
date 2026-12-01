@@ -7,7 +7,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from game.dialogue import Dialogue, Line
-from game.ending import REUNION_KEY, REUNION_LINES
+from game.ending import RESCUE_LINES, REUNION_KEY, REUNION_LINES, YARD_WALK_TIME
 from game.first_puzzle import FIRST_ENCOUNTER, HEIGHT, WIDTH, FirstPuzzle, contains
 from game.framework import run
 from game.gallery import BATTERY_SWAP_HOLD, SPARE_BATTERY
@@ -54,6 +54,8 @@ class LodgeScene:
         self.fade_action = None
         self.battery_hold = None
         self.latch_test_requested = False
+        self.yard_elapsed = 0.0
+        self.completion_unsaved = False
 
     def set_screen(self, screen):
         self.latch_test_requested = False
@@ -128,6 +130,7 @@ class LodgeScene:
 
     def advance_dialogue(self):
         if self.thought:
+            previous = self.thought.index
             if self.thought.advance():
                 self.thought = None
                 after = self.after_thought
@@ -135,6 +138,8 @@ class LodgeScene:
                 self.skip_update = True
                 if after is not None:
                     after()
+            elif self.thought.index != previous and self.thought.line.speaker == '전화 연결음':
+                self.view.play_sound('ring')
             return
         if self.screen != 'opening' or self.opening.dialogue is None:
             return
@@ -184,6 +189,26 @@ class LodgeScene:
         if self.puzzle.retry_rear_exit():
             self.set_screen('play')
             self.skip_update = True
+
+    def show_ending_yard(self):
+        self.yard_elapsed = 0.0
+        self.set_screen('ending_yard')
+
+    def call_rescue(self):
+        self.thought = Dialogue(RESCUE_LINES)
+        self.after_thought = lambda: self.transition(self.complete_ending)
+
+    def complete_ending(self):
+        if self.puzzle.rear.completed:
+            return
+        self.puzzle.rear.completed = True
+        self.set_screen('completed')
+        self.save_ending_completion()
+
+    def save_ending_completion(self):
+        self.completion_unsaved = not self.write_save(automatic=False)
+        if self.completion_unsaved:
+            self.message = '완료 상태를 저장하지 못했습니다.'
 
     def inspect_opening(self):
         if self.opening.stage == 'window' and self.opening.near(self.opening.exterior, WINDOW):
@@ -262,16 +287,30 @@ class LodgeScene:
             self.set_screen('play')
 
     def save(self, automatic=False):
-        path = self.save_path
-        if path is None or self.screen not in ('play', 'pause') or self.puzzle.caught:
+        if self.save_path is None or self.screen not in ('play', 'pause') or self.puzzle.caught:
             return
+        if self.puzzle.in_rear_exit and self.puzzle.rear.latch.learned:
+            if not automatic and self.screen == 'pause':
+                self.set_screen('confirm_rear_save')
+            return
+        self.write_save(automatic)
+
+    def save_rear_checkpoint(self):
+        self.set_screen('pause')
+        self.write_save(automatic=False)
+
+    def write_save(self, automatic):
+        path = self.save_path
+        if path is None:
+            return False
         self.autosave_elapsed = 0.0
         try:
             save_game(path, self.puzzle, self.show_hints)
         except OSError:
             self.message = '저장하지 못했습니다. 저장 폴더의 쓰기 권한을 확인해 주세요.'
-        else:
-            self.message = '자동 저장했습니다.' if automatic else '진행 상황을 저장했습니다.'
+            return False
+        self.message = '자동 저장했습니다.' if automatic else '진행 상황을 저장했습니다.'
+        return True
 
     def load(self):
         if self.active_slot is not None:
@@ -289,7 +328,8 @@ class LodgeScene:
             self.autosave_elapsed = 0.0
             self.puzzle = puzzle
             self.show_hints = hints
-            self.set_screen('play')
+            self.completion_unsaved = False
+            self.set_screen('completed' if puzzle.rear.completed else 'play')
             self.message = '저장한 게임을 불러왔습니다.'
 
     def settings(self):
@@ -349,6 +389,8 @@ class LodgeScene:
             self.set_screen('slots')
         elif self.screen == 'confirm_gallery_retry':
             self.set_screen(self.retry_parent)
+        elif self.screen == 'confirm_rear_save':
+            self.set_screen('pause')
         elif self.screen == 'settings':
             self.set_screen(self.settings_parent)
         elif self.screen in ('journal', 'confirm_battery_swap'):
@@ -377,6 +419,12 @@ class LodgeScene:
             actions = [('2층 다시 시작', self.retry_gallery), ('취소', self.back)]
         elif self.screen == 'confirm_battery_swap':
             actions = [('예비 건전지로 교체', self.replace_battery), ('취소', self.back)]
+        elif self.screen == 'confirm_rear_save':
+            actions = [('이 지점으로 저장', self.save_rear_checkpoint), ('취소', self.back)]
+        elif self.screen == 'completed':
+            actions = [('타이틀로 돌아가기', lambda: self.set_screen('title'))]
+            if self.completion_unsaved and self.save_path is not None:
+                actions.append(('완료 기록 다시 저장', self.save_ending_completion))
         elif self.screen == 'game_over':
             actions = []
             if self.save_path and self.save_path.is_file():
@@ -485,6 +533,10 @@ class LodgeScene:
             elif event.key == canvas.SDLK_ESCAPE:
                 self.back()
             return
+        if self.screen == 'ending_yard':
+            if event.key in (canvas.SDLK_e, canvas.SDLK_RETURN) and self.yard_elapsed >= YARD_WALK_TIME:
+                self.call_rescue()
+            return
         if self.screen == 'gallery_case' and event.key in GALLERY_DIGITS:
             digit = GALLERY_DIGITS[event.key]
             if digit == '1':
@@ -557,6 +609,9 @@ class LodgeScene:
         if self.screen == 'opening' and self.opening.dialogue:
             self.opening.update(dt)
             return
+        if self.screen == 'ending_yard':
+            self.yard_elapsed = min(YARD_WALK_TIME, self.yard_elapsed + dt)
+            return
         if self.screen not in ('play', 'opening') or not canvas.SDL_GetKeyboardFocus():
             self.battery_hold = None
             self.latch_test_requested = False
@@ -587,6 +642,9 @@ class LodgeScene:
         if self.puzzle.rear.sibling_outside and not rear_was_open:
             self.view.play_sound('lock')
             self.message = ''
+        if self.puzzle.rear.escaped:
+            self.transition(self.show_ending_yard)
+            return
         if self.puzzle.in_rear_exit and self.puzzle.rear.latch.learned:
             return
         self.autosave_elapsed += dt

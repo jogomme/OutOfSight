@@ -6,7 +6,7 @@ import pico2d as canvas
 from pico2d import pico2d as sdl
 
 from .dialogue import wrap_text
-from .ending import JOIN_NOTE, STORE_POINT
+from .ending import JOIN_NOTE, STORE_POINT, YARD_WALK_TIME
 from .gallery import (BATTERY_CAPACITY, BATTERY_DESK, BATTERY_DRAWER, BATTERY_LOW, BATTERY_SWAP_HOLD,
                       FLASHLIGHT, FLASHLIGHT_MOUNT, GALLERY_INSPECTIONS, GALLERY_PHOTO,
                       GALLERY_PHOTO_NOTE, PARTITION_CONTROL, PARTITION_LABELS, PARTITION_WALLS,
@@ -16,7 +16,7 @@ from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, 
 from .lighting import Lighting
 from .rear_exit import LATCH_POINT, REAR_GATE, SIBLING_START, SIBLING_THRESHOLD
 
-from .first_puzzle import (BATH_DOOR, BATH_KEY, BATH_KEY_POINT, COMMON_WALLS, DOOR,
+from .first_puzzle import (Actor, BATH_DOOR, BATH_KEY, BATH_KEY_POINT, COMMON_WALLS, DOOR,
                            DOOR_APPROACH, EXIT, HALL_DISPLAY, HALL_GUIDE, HEIGHT, INSPECTIONS, PLATE, PORTALS,
                            WARDROBE, WARDROBE_HANDLE, WIDTH)
 
@@ -25,7 +25,8 @@ ASSETS = Path(__file__).resolve().parent
 OPENING_ART = ASSETS / 'art' / 'opening'
 INK = (236, 222, 190)
 SKIP_BUTTON = (666, 546, 780, 581)
-PORTRAITS = {'동생': 'sibling', '동생 · 문자': 'sibling', '자동 안내 음성': 'voicemail', '전화 연결음': 'voicemail'}
+PORTRAITS = {'동생': 'sibling', '동생 · 문자': 'sibling', '자동 안내 음성': 'voicemail',
+             '전화 연결음': 'voicemail', '구조 접수': 'voicemail'}
 ITEM_LABELS = {
     'Guest register': '방문 기록부', PHONE_ITEM: '동생의 휴대전화',
     BATH_KEY: '공용 욕실 열쇠', GALLERY_PHOTO: '갤러리 방문 사진', FLASHLIGHT: '손전등',
@@ -66,6 +67,17 @@ class GameView:
         return width.value
 
     def draw(self, scene):
+        if scene.screen == 'ending_yard':
+            self.draw_ending_yard(scene)
+            return
+        if scene.screen == 'completed':
+            canvas.draw_rectangle(0, 0, WIDTH, HEIGHT, 12, 14, 18, filled=True)
+            self.text(62, 447, 'OUT OF SIGHT', 48)
+            self.text(65, 387, '별장을 빠져나와 구조를 요청했다.', 24)
+            self.draw_buttons(scene)
+            if scene.message:
+                self.text(62, 42, scene.message, 16)
+            return
         if scene.screen == 'opening':
             self.draw_opening(scene.opening)
             if scene.opening.dialogue and not scene.opening.cue_remaining:
@@ -91,6 +103,7 @@ class GameView:
         backdrop = {
             'pause': 'settings', 'slots': 'title', 'confirm_slot': 'title', 'journal': 'inventory',
             'confirm_gallery_retry': 'settings', 'confirm_battery_swap': 'inventory',
+            'confirm_rear_save': 'settings',
         }.get(scene.screen, scene.screen)
         self.image(ASSETS / 'art' / f'{backdrop}.png').draw(400, 300, WIDTH, HEIGHT)
         title = {
@@ -98,6 +111,7 @@ class GameView:
             'inventory': '소지품', 'journal': '조사 기록', 'settings': '설정', 'game_over': 'GAME OVER',
             'slots': '저장 슬롯 선택', 'confirm_slot': '저장 슬롯 확인',
             'confirm_gallery_retry': '2층부터 다시 시도', 'confirm_battery_swap': '건전지 교체',
+            'confirm_rear_save': '후문 재개 지점 저장',
         }[scene.screen]
         if scene.screen == 'game_over':
             self.text(267, 350, title, 54)
@@ -107,6 +121,9 @@ class GameView:
             self.text(62, 405, '사진, 보관함, 2층 조사 기록과 예비 건전지 상태가 초기화됩니다.', 18)
             self.text(62, 378, '손전등은 완충 상태로 제공되며 1층 진행은 유지됩니다.', 18)
             self.text(62, 351, '저장 슬롯은 지금 덮어쓰지 않습니다.', 18)
+        if scene.screen == 'confirm_rear_save':
+            self.text(62, 405, '걸쇠 시험을 마친 지점부터 이어집니다.', 18)
+            self.text(62, 375, '남은 배터리와 예비 건전지는 현재 상태로 저장됩니다.', 18)
         if scene.screen == 'confirm_battery_swap':
             self.text(62, 392, '예비 건전지 한 세트를 사용합니다. 기존 잔량은 사라집니다.', 18)
         if scene.screen == 'inventory':
@@ -118,6 +135,18 @@ class GameView:
         self.draw_buttons(scene)
         if scene.message:
             self.text(62, 42, scene.message)
+
+    def draw_ending_yard(self, scene):
+        self.image(ASSETS / 'art' / 'ending_yard.png').draw(400, 300, WIDTH, HEIGHT)
+        progress = min(1.0, scene.yard_elapsed / YARD_WALK_TIME)
+        moving = progress < 1
+        player = Actor(550 - 91 * progress, 347 - 100 * progress, 12, (0, -1), moving, scene.yard_elapsed)
+        sibling = Actor(526 - 121 * progress, 330 - 95 * progress, 12, (0, -1), moving, scene.yard_elapsed)
+        self.draw_actor(player, 'protagonist', 62)
+        self.draw_actor(sibling, 'protagonist', 57, tint=(144, 201, 223))
+        if not scene.thought and not moving and scene.fade_elapsed is None:
+            canvas.draw_rectangle(24, 27, 205, 69, 19, 22, 28, filled=True)
+            self.text(39, 48, 'E 구조 요청', 19)
 
     def draw_buttons(self, scene):
         for rectangle, label, _ in scene.buttons():
@@ -581,8 +610,11 @@ class GameView:
             end_x, end_y = SIBLING_THRESHOLD
             x = round(start_x + (end_x - start_x) * rear.crossing)
             y = round(start_y + (end_y - start_y) * rear.crossing)
-            canvas.draw_rectangle(x - 7, y - 5, x + 7, y + 8, 111, 154, 160, filled=True)
-            self.text(x - 16, y - 15, '동생', 13)
+            moving = rear.crossing > 0
+            facing = (0, -1) if rear.retreating else (0, 1)
+            sibling = Actor(x, y, 9, facing, moving, rear.crossing)
+            self.draw_actor(sibling, 'protagonist', 44, tint=(144, 201, 223))
+            self.text(x - 16, y - 13, '동생', 13)
 
         if rear.sibling_outside:
             hint = '동생: 이쪽이야!'
@@ -617,7 +649,7 @@ class GameView:
             status = f'{state} {percentage}%'
         self.text(683, 579, status, 15)
 
-    def draw_actor(self, actor, name, size):
+    def draw_actor(self, actor, name, size, tint=None):
         dx, dy = actor.facing
         row = (2 if dx > 0 else 1) if abs(dx) > abs(dy) else (3 if dy > 0 else 0)
         suffix = '-v1.png' if actor.moving else '-idle-v1.png'
@@ -626,5 +658,11 @@ class GameView:
         image = self.image(ASSETS.parent / 'assets' / 'sprites' / (name + suffix))
         left, right = round(column * image.w / 4), round((column + 1) * image.w / 4)
         top, bottom = round(row * image.h / 4), round((row + 1) * image.h / 4)
-        image.clip_draw(left, image.h - bottom, right - left, bottom - top,
-                        round(actor.x), round(actor.y + size * 0.40), size, size)
+        if tint is not None:
+            sdl.SDL_SetTextureColorMod(image.texture, *tint)
+        try:
+            image.clip_draw(left, image.h - bottom, right - left, bottom - top,
+                            round(actor.x), round(actor.y + size * 0.40), size, size)
+        finally:
+            if tint is not None:
+                sdl.SDL_SetTextureColorMod(image.texture, 255, 255, 255)

@@ -23,6 +23,7 @@ class RearExitAttempt:
     crossing: float = 0.0
     retreating: bool = False
     escaped: bool = False
+    completed: bool = False
 
     @property
     def sibling_outside(self):

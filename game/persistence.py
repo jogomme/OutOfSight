@@ -8,6 +8,7 @@ from .first_puzzle import (
 )
 from .gallery import BATTERY_CAPACITY, FLASHLIGHT, GALLERY_PHOTO, PARTITION_WALLS, SPARE_BATTERY
 from .opening import PHONE_ITEM
+from .rear_exit import REAR_GATE, START_POINT
 
 
 def monster_behavior(monster):
@@ -19,13 +20,16 @@ def save_game(path, puzzle, show_hints):
         return [actor.x, actor.y, *actor.facing, actor.animation_time, actor.moving]
 
     data = {
-        'version': 10,
+        'version': 11,
+        'rear_latch_learned': puzzle.rear.latch.learned,
+        'ending_complete': puzzle.rear.completed,
         'partition': puzzle.partition,
         'gallery_case_open': puzzle.gallery_case_open,
         'journal': puzzle.journal,
         'bath_unlocked': puzzle.bath_unlocked,
         'room': puzzle.room,
-        'player': actor_state(puzzle.player),
+        'player': ([*START_POINT, 0, -1, 0, False]
+                   if puzzle.in_rear_exit and puzzle.rear.latch.learned else actor_state(puzzle.player)),
         'watchers': [actor_state(watcher) for watcher in puzzle.watchers],
         'watcher_behavior': [monster_behavior(watcher) for watcher in puzzle.watchers],
         'gallery_monsters': [
@@ -119,7 +123,7 @@ def move_from_obstacle(actor, rectangle, walls, occupied=()):
 
 def load_game(path):
     data = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(data, dict) or data.get('version') not in range(1, 11) or data.get('room') not in PORTALS:
+    if not isinstance(data, dict) or data.get('version') not in range(1, 12) or data.get('room') not in PORTALS:
         raise ValueError('Unsupported save file')
 
     puzzle = FirstPuzzle()
@@ -217,7 +221,22 @@ def load_game(path):
     elif puzzle.room == 'upstairs' or puzzle.gallery_case_open:
         puzzle.partition = 2
 
+    if data['version'] >= 11:
+        learned = data.get('rear_latch_learned')
+        completed = data.get('ending_complete')
+        if (type(learned) is not bool or type(completed) is not bool
+                or (puzzle.has_join_note and not puzzle.gallery_case_open)
+                or (puzzle.reunited and not puzzle.has_join_note)
+                or (learned and not puzzle.reunited)
+                or (completed and not learned)):
+            raise ValueError('Invalid ending progress')
+        puzzle.rear.latch.learned = learned
+        puzzle.rear.completed = completed
+        puzzle.reset_rear_exit()
+
     fixtures = {'hall': HALL_DISPLAY, 'upstairs': PARTITION_WALLS[puzzle.partition]}
+    if puzzle.reunited:
+        fixtures['kitchen'] = REAR_GATE
     if puzzle.room in fixtures:
         occupied = tuple(m for m in puzzle.monsters if m.active and m.room == puzzle.room)
         move_from_obstacle(puzzle.player, fixtures[puzzle.room], puzzle.walls, occupied)
