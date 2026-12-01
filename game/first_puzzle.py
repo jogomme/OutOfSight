@@ -2,7 +2,8 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from math import cos, hypot, radians
 
-from .gallery import (GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO,
+from .gallery import (FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS,
+                      GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO,
                       GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY)
 from .navigation import next_waypoint
 
@@ -189,7 +190,7 @@ class FirstPuzzle:
         ]
         self.room = 'hall'
         self.solved = False
-        self.flashlight = True
+        self.flashlight = False
         self.items = []
         self.journal = {}
         self.bath_unlocked = False
@@ -265,6 +266,20 @@ class FirstPuzzle:
     def observed(self, monster):
         return monster.room == self.room and self.light_at(monster.x, monster.y) == 2
 
+    @property
+    def has_flashlight(self):
+        return FLASHLIGHT in self.items
+
+    def toggle_flashlight(self):
+        if self.has_flashlight:
+            self.flashlight = not self.flashlight
+
+    @property
+    def at_flashlight_mount(self):
+        return (self.room == 'upstairs'
+                and hypot(self.player.x - FLASHLIGHT_MOUNT[0], self.player.y - FLASHLIGHT_MOUNT[1])
+                <= FLASHLIGHT_RADIUS)
+
     def shade_lit(self, monster):
         return monster.kind == 'shade' and self.flashlight and self.observed(monster)
 
@@ -312,6 +327,12 @@ class FirstPuzzle:
             if GALLERY_PHOTO not in self.items:
                 self.items.append(GALLERY_PHOTO)
             return self.record_inspection('gallery_photo', '갤러리 방문 사진', GALLERY_PHOTO_NOTE)
+        if self.at_flashlight_mount and not self.has_flashlight:
+            self.items.append(FLASHLIGHT)
+            return self.record_inspection(
+                'flashlight_mount', '비상 손전등',
+                '정전 시 사용… 비상 손전등이다. 챙겨 두자. [F]로 켜고 끌 수 있어.',
+            )
         if (self.room == 'dining' and not self.wardrobe_open
                 and x < WARDROBE_HANDLE[0] and hypot(x - WARDROBE_HANDLE[0], y - WARDROBE_HANDLE[1]) <= 62):
             watcher = self.watchers[0]

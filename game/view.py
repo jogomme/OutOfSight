@@ -6,7 +6,7 @@ import pico2d as canvas
 from pico2d import pico2d as sdl
 
 from .dialogue import wrap_text
-from .gallery import (GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
+from .gallery import (FLASHLIGHT, FLASHLIGHT_MOUNT, GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
                       PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY, VISIT_DAY)
 from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, WINDOW
 from .lighting import Lighting
@@ -23,7 +23,7 @@ SKIP_BUTTON = (666, 546, 780, 581)
 PORTRAITS = {'동생 · 문자': 'sibling', '자동 안내 음성': 'voicemail', '전화 연결음': 'voicemail'}
 ITEM_LABELS = {
     'Guest register': '방문 기록부', PHONE_ITEM: '동생의 휴대전화',
-    BATH_KEY: '공용 욕실 열쇠', GALLERY_PHOTO: '갤러리 방문 사진',
+    BATH_KEY: '공용 욕실 열쇠', GALLERY_PHOTO: '갤러리 방문 사진', FLASHLIGHT: '손전등',
 }
 ROOM_LABELS = {
     'hall': '별장 1층', 'dining': '연회 식당', 'kitchen': '준비 주방',
@@ -91,7 +91,7 @@ class GameView:
         else:
             self.text(62, 447, title, 48)
         if scene.screen == 'inventory':
-            items = ['손전등', *(ITEM_LABELS[item] for item in scene.puzzle.items)]
+            items = [ITEM_LABELS[item] for item in scene.puzzle.items]
             for index, item in enumerate(items):
                 self.text(66, 359 - index * 36, item, 22)
         if scene.screen == 'journal':
@@ -377,7 +377,9 @@ class GameView:
         if puzzle.in_guest_room:
             canvas.draw_rectangle(*EXIT, 97, 163, 112)
             if 'Guest register' not in puzzle.items:
-                canvas.draw_rectangle(413, 330, 431, 342, 193, 158, 95, filled=True)
+                canvas.draw_rectangle(408, 328, 436, 344, 94, 73, 57, filled=True)
+                canvas.draw_rectangle(410, 330, 434, 343, 222, 197, 146, filled=True)
+                canvas.draw_line(422, 330, 422, 342, 109, 88, 62)
 
         for rectangle, destination, _, _ in PORTALS[puzzle.room]:
             locked = destination == 'bath' and not puzzle.bath_unlocked
@@ -388,6 +390,11 @@ class GameView:
         self.draw_investigation_props(puzzle)
         if puzzle.room == 'upstairs':
             self.draw_gallery_props(puzzle.gallery_case_open, GALLERY_PHOTO in puzzle.items)
+            x, y = FLASHLIGHT_MOUNT
+            canvas.draw_rectangle(x - 14, y - 9, x + 14, y + 9, 119, 94, 66, filled=True)
+            if not puzzle.has_flashlight:
+                canvas.draw_rectangle(x - 9, y - 3, x + 7, y + 3, 67, 76, 74, filled=True)
+                canvas.draw_rectangle(x + 5, y - 5, x + 10, y + 5, 198, 177, 120, filled=True)
 
         hidden = []
         lit_shades = []
@@ -418,7 +425,8 @@ class GameView:
         canvas.draw_rectangle(0, 552, WIDTH, HEIGHT, 17, 19, 23, filled=True)
         self.text(19, 579, ROOM_LABELS[puzzle.room], 20)
         if scene.show_hints:
-            self.text(19, 560, 'WASD 이동   Space+WASD 방향 전환   E 조사   F 손전등   Tab 소지품·기록   Esc 메뉴', 14)
+            flashlight_hint = '   F 손전등' if puzzle.has_flashlight else ''
+            self.text(19, 560, f'WASD 이동   Space+WASD 방향 전환   E 조사{flashlight_hint}   Tab 소지품·기록   Esc 메뉴', 14)
         if scene.screen == 'play' and scene.message:
             canvas.draw_rectangle(0, 0, WIDTH, 32, 17, 19, 23, filled=True)
             self.text(19, 16, scene.message, 16)
@@ -427,6 +435,9 @@ class GameView:
                 if rect == BATH_DOOR and not puzzle.bath_unlocked:
                     label = '공용 욕실 (잠김)'
                 self.text(rect[0], min(rect[1] - 10, 537), label, 14)
+        if puzzle.at_flashlight_mount and not puzzle.has_flashlight:
+            self.draw_sparkle(FLASHLIGHT_MOUNT, puzzle.player.animation_time)
+            self.text(77, 176, 'E 비상 손전등', 15)
         for point, key, _, _ in INSPECTIONS.get(puzzle.room, ()):
             distance = hypot(puzzle.player.x - point[0], puzzle.player.y - point[1])
             if distance <= 95 and puzzle.light_at(*point):

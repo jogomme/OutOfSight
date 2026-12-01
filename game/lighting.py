@@ -34,9 +34,10 @@ class Lighting:
     def draw(self, puzzle):
         player = puzzle.player
         walls = puzzle.walls
-        key = (player.x, player.y, player.facing, walls, puzzle.flashlight)
+        ground_floor = puzzle.room != 'upstairs'
+        key = (player.x, player.y, player.facing, walls, puzzle.flashlight, ground_floor)
         if key != self.key:
-            self.build(player, walls, puzzle.flashlight)
+            self.build(player, walls, puzzle.flashlight, ground_floor)
             self.key = key
 
         renderer = sdl.renderer
@@ -45,7 +46,7 @@ class Lighting:
                               self.indices, len(self.indices))
         sdl.SDL_SetRenderDrawBlendMode(renderer, sdl.SDL_BLENDMODE_NONE)
 
-    def build(self, player, walls, flashlight):
+    def build(self, player, walls, flashlight, ground_floor):
         x, y = player.x, player.y
         fx, fy = player.facing
         angles = {index * pi / 90 for index in range(180)}
@@ -60,6 +61,7 @@ class Lighting:
         radii = (0, 36, 60, 90, 240, 340, 380, 410, 430)
         ring = len(radii) + 2
         darkness = 228
+        ambient = 0.13 if ground_floor else 0
         for angle in sorted(angles):
             dx, dy = cos(angle), sin(angle)
             edge = ray_limit(x, y, dx, dy, walls)
@@ -68,11 +70,11 @@ class Lighting:
                 radius = min(radius, edge)
                 near_glow = 1 - smoothstep(35, 96, radius)
                 beam = cone * (1 - smoothstep(340, VIEW_DISTANCE, radius))
-                light = max(0.52 * near_glow, beam * (0.84 if flashlight else 0.43))
+                light = max(ambient, 0.56 * near_glow, beam * (0.84 if flashlight else 0.43))
                 alpha = round(darkness * (1 - light))
                 vertices.append(self.vertex(x + dx * radius, y + dy * radius, alpha))
             for radius in (edge + 3, 1100):
-                vertices.append(self.vertex(x + dx * radius, y + dy * radius, darkness))
+                vertices.append(self.vertex(x + dx * radius, y + dy * radius, round(darkness * (1 - ambient))))
 
         indices = []
         for ray in range(len(angles)):

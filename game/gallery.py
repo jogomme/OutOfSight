@@ -1,4 +1,7 @@
 # Positions sit just in front of the fixtures in the gallery background.
+FLASHLIGHT = 'Flashlight'
+FLASHLIGHT_MOUNT = (128, 152)
+FLASHLIGHT_RADIUS = 42
 GUIDE_POINT = (212, 145)
 LOCATION_POINT = (235, 450)
 PRINT_LIST_POINT = (593, 442)

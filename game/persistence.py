@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from .first_puzzle import (
     BATH_KEY, FirstPuzzle, GALLERY_PATROLS, HEIGHT, PATROLS, PORTALS, WATCHER_STARTS, WIDTH,
 )
-from .gallery import GALLERY_PHOTO
+from .gallery import FLASHLIGHT, GALLERY_PHOTO
 from .opening import PHONE_ITEM
 
 
@@ -19,7 +19,7 @@ def save_game(path, puzzle, show_hints):
         return [actor.x, actor.y, *actor.facing, actor.animation_time, actor.moving]
 
     data = {
-        'version': 6,
+        'version': 7,
         'gallery_case_open': puzzle.gallery_case_open,
         'journal': puzzle.journal,
         'bath_unlocked': puzzle.bath_unlocked,
@@ -89,7 +89,7 @@ def restore_legacy_gallery(puzzle):
 
 def load_game(path):
     data = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(data, dict) or data.get('version') not in (1, 2, 3, 4, 5, 6) or data.get('room') not in PORTALS:
+    if not isinstance(data, dict) or data.get('version') not in range(1, 8) or data.get('room') not in PORTALS:
         raise ValueError('Unsupported save file')
 
     puzzle = FirstPuzzle()
@@ -132,7 +132,7 @@ def load_game(path):
             raise ValueError('Invalid save option')
     items = data['items']
     if (not isinstance(items, list)
-            or any(item not in ('Guest register', PHONE_ITEM, BATH_KEY, GALLERY_PHOTO) for item in items)
+            or any(item not in ('Guest register', PHONE_ITEM, BATH_KEY, GALLERY_PHOTO, FLASHLIGHT) for item in items)
             or len(set(items)) != len(items)):
         raise ValueError('Invalid inventory')
     # Versions 1 and 2 allowed the player to enter the bathroom freely.
@@ -141,7 +141,6 @@ def load_game(path):
         raise ValueError('Invalid bathroom lock state')
     puzzle.bath_unlocked = bath_unlocked
     puzzle.solved = data['solved']
-    puzzle.flashlight = data['flashlight']
     puzzle.items = items
 
     gallery_case_open = data.get('gallery_case_open') if data['version'] >= 5 else False
@@ -158,4 +157,13 @@ def load_game(path):
                 or entry[0] not in PORTALS):
             raise ValueError('Invalid investigation entry')
         puzzle.journal[key] = tuple(entry)
+    if data['version'] < 7:
+        visited_gallery = (puzzle.room == 'upstairs' or puzzle.gallery_case_open
+                           or any(monster.active for monster in puzzle.gallery_monsters)
+                           or any(entry[0] == 'upstairs' for entry in puzzle.journal.values()))
+        if visited_gallery and not puzzle.has_flashlight:
+            puzzle.items.append(FLASHLIGHT)
+    elif data['flashlight'] and not puzzle.has_flashlight:
+        raise ValueError('Flashlight enabled without ownership')
+    puzzle.flashlight = puzzle.has_flashlight and data['flashlight']
     return puzzle, data['show_hints']

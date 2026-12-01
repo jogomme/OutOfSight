@@ -362,7 +362,7 @@ class LodgeScene:
                 self.turn_journal_page(1)
         elif self.screen == 'play':
             if event.key == canvas.SDLK_f:
-                self.puzzle.flashlight = not self.puzzle.flashlight
+                self.puzzle.toggle_flashlight()
             elif event.key == canvas.SDLK_e:
                 if self.puzzle.at_gallery_case:
                     self.inspect_gallery_case()
