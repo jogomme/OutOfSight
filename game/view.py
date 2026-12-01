@@ -1,12 +1,13 @@
 from ctypes import byref, c_int
-from math import cos, hypot, sin, tau
+from math import ceil, cos, hypot, sin, tau
 from pathlib import Path
 
 import pico2d as canvas
 from pico2d import pico2d as sdl
 
 from .dialogue import wrap_text
-from .gallery import (FLASHLIGHT, FLASHLIGHT_MOUNT, GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
+from .gallery import (BATTERY_CAPACITY, BATTERY_LOW, FLASHLIGHT, FLASHLIGHT_MOUNT,
+                      GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
                       PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY, VISIT_DAY)
 from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, WINDOW
 from .lighting import Lighting
@@ -429,6 +430,8 @@ class GameView:
 
         canvas.draw_rectangle(0, 552, WIDTH, HEIGHT, 17, 19, 23, filled=True)
         self.text(19, 579, ROOM_LABELS[puzzle.room], 20)
+        if puzzle.has_flashlight:
+            self.draw_battery_hud(puzzle)
         if scene.show_hints:
             flashlight_hint = '   F 손전등' if puzzle.has_flashlight else ''
             self.text(19, 560, f'WASD 이동   Space+WASD 방향 전환   E 조사{flashlight_hint}   Tab 소지품·기록   Esc 메뉴', 14)
@@ -463,6 +466,24 @@ class GameView:
         if puzzle.room == 'hall':
             self.draw_sparkle((536, 330), puzzle.player.animation_time)
             self.draw_sparkle((736, 330), puzzle.player.animation_time + 0.32)
+
+    def draw_battery_hud(self, puzzle):
+        charge = puzzle.battery_seconds
+        self.image(ASSETS / 'art' / 'battery_hud.png').draw(600, 579, 42, 42)
+        canvas.draw_rectangle(620, 573, 674, 585, 146, 120, 81)
+        if charge > 0:
+            color = (210, 143, 78) if charge <= BATTERY_LOW else (178, 165, 114)
+            width = ceil(50 * charge / BATTERY_CAPACITY)
+            canvas.draw_rectangle(622, 575, 621 + width, 583, *color, filled=True)
+        percentage = ceil(100 * charge / BATTERY_CAPACITY)
+        if charge == 0:
+            status = '방전'
+        elif charge <= BATTERY_LOW:
+            status = f'잔량 부족 {percentage}%'
+        else:
+            state = '켜짐' if puzzle.flashlight else '꺼짐'
+            status = f'{state} {percentage}%'
+        self.text(683, 579, status, 15)
 
     def draw_actor(self, actor, name, size):
         dx, dy = actor.facing

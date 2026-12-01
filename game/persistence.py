@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from .first_puzzle import (
     BATH_KEY, FirstPuzzle, GALLERY_PATROLS, HEIGHT, PATROLS, PORTALS, WATCHER_STARTS, WIDTH,
 )
-from .gallery import FLASHLIGHT, GALLERY_PHOTO
+from .gallery import BATTERY_CAPACITY, FLASHLIGHT, GALLERY_PHOTO
 from .opening import PHONE_ITEM
 
 
@@ -19,7 +19,7 @@ def save_game(path, puzzle, show_hints):
         return [actor.x, actor.y, *actor.facing, actor.animation_time, actor.moving]
 
     data = {
-        'version': 7,
+        'version': 8,
         'gallery_case_open': puzzle.gallery_case_open,
         'journal': puzzle.journal,
         'bath_unlocked': puzzle.bath_unlocked,
@@ -32,6 +32,7 @@ def save_game(path, puzzle, show_hints):
         ],
         'solved': puzzle.solved,
         'flashlight': puzzle.flashlight,
+        'battery_seconds': puzzle.battery_seconds,
         'items': puzzle.items,
         'show_hints': show_hints,
     }
@@ -89,7 +90,7 @@ def restore_legacy_gallery(puzzle):
 
 def load_game(path):
     data = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(data, dict) or data.get('version') not in range(1, 8) or data.get('room') not in PORTALS:
+    if not isinstance(data, dict) or data.get('version') not in range(1, 9) or data.get('room') not in PORTALS:
         raise ValueError('Unsupported save file')
 
     puzzle = FirstPuzzle()
@@ -165,5 +166,13 @@ def load_game(path):
             puzzle.items.append(FLASHLIGHT)
     elif data['flashlight'] and not puzzle.has_flashlight:
         raise ValueError('Flashlight enabled without ownership')
+    if data['version'] >= 8:
+        charge = data.get('battery_seconds')
+        if (type(charge) not in (int, float) or not isfinite(charge) or not 0 <= charge <= BATTERY_CAPACITY
+                or (not puzzle.has_flashlight and charge > 0) or (data['flashlight'] and charge == 0)):
+            raise ValueError('Invalid flashlight charge')
+        puzzle.battery_seconds = charge
+    elif puzzle.has_flashlight:
+        puzzle.battery_seconds = BATTERY_CAPACITY
     puzzle.flashlight = puzzle.has_flashlight and data['flashlight']
     return puzzle, data['show_hints']

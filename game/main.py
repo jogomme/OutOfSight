@@ -389,6 +389,8 @@ class LodgeScene:
         elif self.screen == 'play':
             if event.key == canvas.SDLK_f:
                 self.puzzle.toggle_flashlight()
+                if self.puzzle.has_flashlight and self.puzzle.battery_seconds == 0:
+                    self.message = '손전등이 방전됐다.'
             elif event.key == canvas.SDLK_e:
                 if self.puzzle.at_gallery_case:
                     self.inspect_gallery_case()

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from math import cos, hypot, radians
 
-from .gallery import (FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS,
+from .gallery import (BATTERY_CAPACITY, FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS,
                       GALLERY_ARRIVAL, GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO,
                       GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY)
 from .navigation import next_waypoint
@@ -188,6 +188,7 @@ class FirstPuzzle:
         self.room = 'hall'
         self.solved = False
         self.flashlight = False
+        self.battery_seconds = 0.0
         self.items = []
         self.journal = {}
         self.bath_unlocked = False
@@ -212,6 +213,7 @@ class FirstPuzzle:
             if entry[0] != 'upstairs' or key == 'flashlight_mount'
         }
         self.flashlight = False
+        self.battery_seconds = BATTERY_CAPACITY
         self.player = Actor(*GALLERY_ARRIVAL, self.player.radius, (0, 1))
         self.activate_room()
         return True
@@ -291,7 +293,7 @@ class FirstPuzzle:
         return FLASHLIGHT in self.items
 
     def toggle_flashlight(self):
-        if self.has_flashlight:
+        if self.has_flashlight and self.battery_seconds > 0:
             self.flashlight = not self.flashlight
 
     @property
@@ -349,6 +351,7 @@ class FirstPuzzle:
             return self.record_inspection('gallery_photo', '갤러리 방문 사진', GALLERY_PHOTO_NOTE)
         if self.at_flashlight_mount and not self.has_flashlight:
             self.items.append(FLASHLIGHT)
+            self.battery_seconds = BATTERY_CAPACITY
             return self.record_inspection(
                 'flashlight_mount', '비상 손전등',
                 '정전 시 사용… 비상 손전등이다. 챙겨 두자. [F]로 켜고 끌 수 있어.',
@@ -411,6 +414,10 @@ class FirstPuzzle:
     def update(self, horizontal, vertical, turn_only, dt, transition=None):
         if self.caught:
             return
+        if self.flashlight:
+            self.battery_seconds = max(0.0, self.battery_seconds - dt)
+            if self.battery_seconds == 0:
+                self.flashlight = False
         door_was_closed = self.room == 'hall' and not self.door_open
         self.player.move(horizontal, vertical, 0 if turn_only else PLAYER_SPEED * dt, self.walls)
         if door_was_closed and contains(PLATE, self.player.x, self.player.y):
