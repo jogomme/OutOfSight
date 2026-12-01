@@ -333,7 +333,7 @@ class GameView:
                 self.text(185, 108 - index * (size + 5), visible, size)
             remaining -= len(row)
         if dialogue.complete:
-            self.text(640, 31, '클릭 / Space ▸', 15)
+            self.text(640, 31, '클릭 / Space', 15)
 
     @staticmethod
     def draw_fade(alpha, color=(0, 0, 0)):
@@ -476,8 +476,12 @@ class GameView:
                 canvas.draw_rectangle(x - 5, y - 4, x + 5, y + 4, 186, 146, 88, filled=True)
         self.draw_investigation_props(puzzle)
         if puzzle.room == 'upstairs':
-            for left, bottom, right, top in PARTITION_WALLS:
-                canvas.draw_line(left + 14, bottom, left + 14, top, 122, 103, 77)
+            start, cover, short = PARTITION_WALLS
+            for offset in (2, 24):
+                canvas.draw_line(start[0] + offset, start[1], short[0] + offset, short[1], 122, 103, 77)
+                canvas.draw_line(short[0] + offset, short[1], cover[0] + offset, cover[1], 122, 103, 77)
+            for left, bottom, right, _ in (cover, short):
+                canvas.draw_line(left, bottom, right, bottom, 168, 141, 101)
             left, bottom, right, top = PARTITION_WALLS[puzzle.partition]
             canvas.draw_rectangle(left, bottom, right, top, 80, 65, 56, filled=True)
             canvas.draw_rectangle(left + 2, bottom + 2, right - 2, top - 2, 158, 125, 90)
