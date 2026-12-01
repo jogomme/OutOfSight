@@ -361,13 +361,18 @@ class GameView:
 
     def draw_hall_signs(self, player):
         color = (193, 158, 101)
-        for x in (208, 216, 246, 254):
-            y = 451 if x < 220 else 519
-            canvas.draw_rectangle(x - 2, y, x + 2, y + 3, *color, filled=True)
-            canvas.draw_line(x, y, x, y - 4, *color)
+        for x, y in ((212, 451), (250, 519)):
+            canvas.draw_rectangle(x - 14, y - 9, x + 14, y + 9, 35, 30, 30, filled=True)
+            canvas.draw_rectangle(x - 14, y - 9, x + 14, y + 9, 107, 84, 60)
+            for stem in (x - 5, x + 5):
+                canvas.draw_rectangle(stem - 3, y, stem + 3, y + 5, *color, filled=True)
+                canvas.draw_line(stem, y, stem, y - 5, *color)
+                canvas.draw_line(stem - 2, y - 5, stem + 2, y - 5, *color)
         for x, y in ((325, 452), (615, 472)):
-            canvas.draw_rectangle(x - 7, y - 2, x + 7, y + 3, *color)
-            canvas.draw_line(x - 3, y + 4, x + 3, y + 4, *color)
+            canvas.draw_rectangle(x - 14, y - 9, x + 14, y + 9, 35, 30, 30, filled=True)
+            canvas.draw_rectangle(x - 14, y - 9, x + 14, y + 9, 107, 84, 60)
+            canvas.draw_rectangle(x - 8, y - 3, x + 8, y + 3, *color)
+            canvas.draw_line(x - 3, y + 5, x + 3, y + 5, *color)
         if hypot(player.x - 265, player.y - 455) <= 115:
             self.text(182, 430, '잔 표식', 14)
             self.text(307, 430, '쟁반 표식', 14)
@@ -549,7 +554,12 @@ class GameView:
         if puzzle.at_partition:
             x, y = PARTITION_CONTROL
             self.draw_sparkle(PARTITION_CONTROL, puzzle.player.animation_time)
-            self.text(x - 118, y - 14, f'E 칸막이 · {PARTITION_LABELS[puzzle.partition]}', 14)
+            current = f'현재 · {PARTITION_LABELS[puzzle.partition]}'
+            following = f'E 다음 위치 · {PARTITION_LABELS[puzzle.next_partition]}'
+            panel_width = max(self.text_width(current, 14), self.text_width(following, 14)) + 18
+            canvas.draw_rectangle(x - 157, y - 52, x - 157 + panel_width, y - 9, 20, 22, 27, filled=True)
+            self.text(x - 148, y - 20, current, 14)
+            self.text(x - 148, y - 39, following, 14)
         if puzzle.at_flashlight_mount and not puzzle.has_flashlight:
             self.draw_sparkle(FLASHLIGHT_MOUNT, puzzle.player.animation_time)
             self.text(77, 176, 'E 비상 손전등', 15)
@@ -595,19 +605,26 @@ class GameView:
         if rear.sibling_outside:
             for post in (left, right):
                 canvas.draw_rectangle(post - 2, bottom - 5, post + 2, bottom + 2, 174, 164, 117, filled=True)
-            canvas.draw_line(left, bottom - 5, right, bottom - 5, 133, 128, 94)
+            canvas.draw_line(left, bottom - 5, right, bottom - 5, 174, 164, 117)
+            center = (left + right) // 2
+            canvas.draw_line(center - 7, bottom - 14, center, bottom - 7, 221, 187, 126)
+            canvas.draw_line(center, bottom - 7, center + 7, bottom - 14, 221, 187, 126)
         else:
             canvas.draw_rectangle(left, bottom - 5, right, bottom + 2, 152, 108, 86, filled=True)
-        self.text(646, 527, '후문', 15)
+        self.text(618, 527, '열린 후문' if rear.sibling_outside else '후문', 15)
 
         x, y = LATCH_POINT
-        self.text(x - 82, y + 15, '걸쇠 시험 장치', 14)
+        if not rear.latch.learned:
+            self.text(x - 82, y + 16, '걸쇠 시험 장치', 14)
         panel_y = y - 4 * rear.latch.pressure
-        canvas.draw_rectangle(x - 8, y - 11, x + 11, y + 12, 114, 92, 67)
-        canvas.draw_rectangle(x - 3, panel_y - 4, x + 9, panel_y + 4, 181, 147, 97, filled=True)
-        bolt_length = 12 if rear.latch.moved else 4
-        canvas.draw_line(x - bolt_length, panel_y, x, panel_y, 223, 200, 146)
-        canvas.draw_line(x - 6, y - 8, x - 3, y - 6, 163, 114, 83)
+        canvas.draw_rectangle(x - 19, y - 12, x + 13, y + 13, 37, 33, 32, filled=True)
+        canvas.draw_rectangle(x - 19, y - 12, x + 13, y + 13, 114, 92, 67)
+        canvas.draw_rectangle(x - 16, y - 5, x - 10, y + 4, 136, 115, 88)
+        canvas.draw_rectangle(x - 5, panel_y - 5, x + 9, panel_y + 4, 181, 147, 97, filled=True)
+        tip_x = x - 7 if rear.latch.moved else x - 15
+        bolt_y = panel_y + (7 if rear.latch.moved else 0)
+        canvas.draw_rectangle(tip_x, bolt_y - 1, x + 4, bolt_y + 1, 223, 200, 146, filled=True)
+        canvas.draw_line(x - 13, y - 9, x - 9, y - 6, 163, 114, 83)
 
         if not rear.sibling_outside:
             start_x, start_y = SIBLING_START
@@ -629,10 +646,10 @@ class GameView:
         elif rear.latch.learned:
             hint = 'Watcher를 후문에서 떼어 놓고 바라보자.'
         elif puzzle.at_rear_latch:
-            hint = 'Q 밀기   X 당기기   E 걸쇠 시험'
+            hint = 'Q 밀기 / X 당기기 · 누른 채 E로 걸쇠 시험'
         else:
             hint = '보관실 옆 걸쇠 시험 장치를 살펴보자.'
-        canvas.draw_rectangle(16, 40, 383, 70, 20, 22, 27, filled=True)
+        canvas.draw_rectangle(16, 40, 39 + self.text_width(hint, 16), 70, 20, 22, 27, filled=True)
         self.text(27, 55, hint, 16)
 
     def draw_battery_hud(self, puzzle):

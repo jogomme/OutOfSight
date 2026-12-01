@@ -6,7 +6,7 @@ from .ending import JOIN_NOTE, JOIN_NOTE_KEY, LOCKED_STORE, REUNION_KEY, STORE_P
 from .gallery import (BATTERY_CAPACITY, BATTERY_DESK_RADIUS, BATTERY_DRAWER,
                       FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS, GALLERY_ARRIVAL,
                       GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
-                      PARTITION_CONTROL, PARTITION_LABELS, PARTITION_WALLS, PHOTO_CASE,
+                      PARTITION_CONTROL, PARTITION_WALLS, PHOTO_CASE,
                       PHOTO_CASE_RADIUS, PRINT_LIST_KEY, SPARE_BATTERY)
 from .navigation import next_waypoint
 from .rear_exit import (LATCH_POINT, REAR_GATE, REAR_PATROL, REAR_THRESHOLD, START_POINT,
@@ -404,13 +404,17 @@ class FirstPuzzle:
         return (self.room == 'upstairs'
                 and hypot(self.player.x - PARTITION_CONTROL[0], self.player.y - PARTITION_CONTROL[1]) <= 37)
 
+    @property
+    def next_partition(self):
+        return 1 if self.partition in (0, 2) else 2
+
     def move_partition(self):
-        target = 1 if self.partition in (0, 2) else 2
+        target = self.next_partition
         wall = PARTITION_WALLS[target]
         if any(actor.touches(actor.x, actor.y, (wall,)) for actor in (self.player, *self.gallery_monsters)):
-            return '레일 쪽에 움직임이 느껴진다. 칸막이가 멈췄다.'
+            return '옮길 자리가 막혀 있다. 칸막이 위치는 그대로다.'
         self.partition = target
-        return f'칸막이가 멈췄다. {PARTITION_LABELS[target]}.'
+        return '칸막이를 옮겼다.'
 
     @property
     def at_gallery_case(self):
