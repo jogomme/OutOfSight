@@ -6,7 +6,7 @@ import pico2d as canvas
 from pico2d import pico2d as sdl
 
 from .dialogue import wrap_text
-from .gallery import (BATTERY_CAPACITY, BATTERY_DESK, BATTERY_DRAWER, BATTERY_LOW,
+from .gallery import (BATTERY_CAPACITY, BATTERY_DESK, BATTERY_DRAWER, BATTERY_LOW, BATTERY_SWAP_HOLD,
                       FLASHLIGHT, FLASHLIGHT_MOUNT, GALLERY_INSPECTIONS, GALLERY_PHOTO,
                       GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY,
                       SPARE_BATTERY, VISIT_DAY)
@@ -444,6 +444,14 @@ class GameView:
         if scene.show_hints:
             flashlight_hint = '   F 손전등' if puzzle.has_flashlight else ''
             self.text(19, 560, f'WASD 이동   Space+WASD 방향 전환   E 조사{flashlight_hint}   Tab 소지품·기록   Esc 메뉴', 14)
+        battery_hold = getattr(scene, 'battery_hold', None)
+        if battery_hold is not None:
+            self.text(566, 560, 'G 교체', 13)
+            canvas.draw_rectangle(620, 557, 769, 564, 139, 111, 74)
+            end = 622 + int(145 * battery_hold / BATTERY_SWAP_HOLD)
+            canvas.draw_rectangle(622, 559, end, 562, 215, 167, 93, filled=True)
+        elif scene.show_hints and SPARE_BATTERY in puzzle.items:
+            self.text(691, 560, 'G 교체', 13)
         if scene.screen == 'play' and scene.message:
             canvas.draw_rectangle(0, 0, WIDTH, 32, 17, 19, 23, filled=True)
             self.text(19, 16, scene.message, 16)

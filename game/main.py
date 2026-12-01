@@ -9,7 +9,7 @@ if not __package__:
 from game.dialogue import Dialogue, Line
 from game.first_puzzle import FIRST_ENCOUNTER, HEIGHT, WIDTH, FirstPuzzle, contains
 from game.framework import run
-from game.gallery import SPARE_BATTERY
+from game.gallery import BATTERY_SWAP_HOLD, SPARE_BATTERY
 from game.opening import Opening, PHONE_ITEM, WINDOW
 from game.persistence import load_game, save_game
 from game.view import GameView, SKIP_BUTTON
@@ -50,8 +50,10 @@ class LodgeScene:
         self.gallery_input = ''
         self.fade_elapsed = None
         self.fade_action = None
+        self.battery_hold = None
 
     def set_screen(self, screen):
+        self.battery_hold = None
         self.screen = screen
         self.message = ''
         self.thought = None
@@ -86,6 +88,7 @@ class LodgeScene:
         self.start()
 
     def transition(self, action):
+        self.battery_hold = None
         self.fade_elapsed = 0.0
         self.fade_action = action
 
@@ -135,6 +138,7 @@ class LodgeScene:
             self.finish_opening()
 
     def show_thought(self, message):
+        self.battery_hold = None
         self.thought = Dialogue([Line(self.screen, '주인공 · 생각', '생각', message)])
 
     def inspect_opening(self):
@@ -162,17 +166,44 @@ class LodgeScene:
             self.set_screen('play')
             self.skip_update = True
 
+    def battery_swap_hint(self):
+        if not self.puzzle.has_flashlight:
+            return '교체하려면 먼저 손전등을 찾아야 해.'
+        if SPARE_BATTERY not in self.puzzle.items:
+            return '예비 건전지가 없어.'
+        return '손전등에 새 건전지가 들어 있어.'
+
     def confirm_battery_swap(self):
         if self.puzzle.can_replace_battery:
             self.set_screen('confirm_battery_swap')
-        elif self.puzzle.has_flashlight:
-            self.message = '손전등에 새 건전지가 들어 있어.'
         else:
-            self.message = '교체하려면 먼저 손전등을 찾아야 해.'
+            self.message = self.battery_swap_hint()
+
+    def begin_battery_swap(self):
+        if self.battery_hold is not None:
+            return
+        if not self.puzzle.can_replace_battery:
+            self.message = self.battery_swap_hint()
+        elif self.puzzle.battery_seconds == 0:
+            self.replace_battery()
+        else:
+            self.battery_hold = 0.0
+            self.message = ''
+
+    def update_battery_swap(self, dt, held):
+        if not held:
+            self.battery_hold = None
+        elif self.battery_hold is not None:
+            self.battery_hold += dt
+            if self.battery_hold >= BATTERY_SWAP_HOLD:
+                self.replace_battery()
 
     def replace_battery(self):
+        self.battery_hold = None
         if self.puzzle.replace_battery():
-            self.set_screen('inventory')
+            if self.screen == 'confirm_battery_swap':
+                self.set_screen('inventory')
+            self.view.play_sound('lock')
             self.message = '예비 건전지로 교체했다.'
 
     def restart_puzzle(self):
@@ -354,6 +385,8 @@ class LodgeScene:
         ]
 
     def handle_event(self, event):
+        if event.type == canvas.SDL_KEYUP and event.key == canvas.SDLK_g:
+            self.battery_hold = None
         if self.fade_elapsed is not None:
             return
         if event.type == canvas.SDL_MOUSEBUTTONDOWN and event.button == canvas.SDL_BUTTON_LEFT:
@@ -410,6 +443,8 @@ class LodgeScene:
                 self.puzzle.toggle_flashlight()
                 if self.puzzle.has_flashlight and self.puzzle.battery_seconds == 0:
                     self.message = '손전등이 방전됐다.'
+            elif event.key == canvas.SDLK_g:
+                self.begin_battery_swap()
             elif event.key == canvas.SDLK_e:
                 if self.puzzle.at_gallery_case:
                     self.inspect_gallery_case()
@@ -441,6 +476,7 @@ class LodgeScene:
             self.opening.update(dt)
             return
         if self.screen not in ('play', 'opening') or not canvas.SDL_GetKeyboardFocus():
+            self.battery_hold = None
             return
         keys = canvas.SDL_GetKeyboardState(None)
         horizontal = keys[canvas.SDL_SCANCODE_D] - keys[canvas.SDL_SCANCODE_A]
@@ -449,6 +485,7 @@ class LodgeScene:
         if self.screen == 'opening':
             self.opening.update(dt, horizontal, vertical, turn_only)
             return
+        self.update_battery_swap(dt, keys[canvas.SDL_SCANCODE_G])
         door_was_open = self.puzzle.door_open
         self.puzzle.update(horizontal, vertical, turn_only, dt, self.transition_room)
         if self.puzzle.room == 'hall' and door_was_open != self.puzzle.door_open:
