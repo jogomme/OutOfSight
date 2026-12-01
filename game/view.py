@@ -14,7 +14,7 @@ from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, 
 from .lighting import Lighting
 
 from .first_puzzle import (BATH_DOOR, BATH_KEY, BATH_KEY_POINT, COMMON_WALLS, DOOR,
-                           DOOR_APPROACH, EXIT, HEIGHT, INSPECTIONS, PLATE, PORTALS,
+                           DOOR_APPROACH, EXIT, HALL_DISPLAY, HALL_GUIDE, HEIGHT, INSPECTIONS, PLATE, PORTALS,
                            WARDROBE, WARDROBE_HANDLE, WIDTH)
 
 
@@ -300,6 +300,27 @@ class GameView:
             canvas.draw_line(left + 2, bottom + 4, right - 3, bottom + 4, 37, 31, 37)
             canvas.draw_line(left + 2, bottom + 4, left + 2, top - 4, 126, 106, 95)
 
+        left, bottom, right, top = HALL_DISPLAY
+        canvas.draw_rectangle(left + 3, bottom + 4, right - 3, top - 4, 86, 63, 50, filled=True)
+        for x in range(left + 11, right - 5, 13):
+            canvas.draw_rectangle(x, bottom + 9, x + 4, top - 8, 158, 128, 78, filled=True)
+        x, y = HALL_GUIDE
+        canvas.draw_rectangle(x - 12, y - 4, x + 12, y + 7, 139, 107, 72, filled=True)
+        canvas.draw_line(x - 7, y + 2, x + 7, y + 2, 224, 196, 143)
+
+    def draw_hall_signs(self, player):
+        color = (193, 158, 101)
+        for x in (208, 216, 246, 254):
+            y = 451 if x < 220 else 519
+            canvas.draw_rectangle(x - 2, y, x + 2, y + 3, *color, filled=True)
+            canvas.draw_line(x, y, x, y - 4, *color)
+        for x, y in ((325, 452), (615, 472)):
+            canvas.draw_rectangle(x - 7, y - 2, x + 7, y + 3, *color)
+            canvas.draw_line(x - 3, y + 4, x + 3, y + 4, *color)
+        if hypot(player.x - 265, player.y - 455) <= 115:
+            self.text(164, 430, '← 잔 표식', 14)
+            self.text(307, 430, '쟁반 표식 →', 14)
+
     @staticmethod
     def draw_locked_entrance():
         canvas.draw_rectangle(402, 30, 470, 51, 112, 75, 49, filled=True)
@@ -487,6 +508,7 @@ class GameView:
         if puzzle.room == 'dining' and not puzzle.wardrobe_open:
             self.draw_sparkle(WARDROBE_HANDLE, puzzle.player.animation_time)
         if puzzle.room == 'hall':
+            self.draw_hall_signs(puzzle.player)
             self.draw_sparkle((536, 330), puzzle.player.animation_time)
             self.draw_sparkle((736, 330), puzzle.player.animation_time + 0.32)
 

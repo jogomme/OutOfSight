@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .first_puzzle import (
-    BATH_KEY, FirstPuzzle, GALLERY_PATROLS, HEIGHT, PATROLS, PORTALS, WATCHER_STARTS, WIDTH,
+    BATH_KEY, FirstPuzzle, GALLERY_PATROLS, HALL_DISPLAY, HEIGHT, PATROLS, PORTALS, WATCHER_STARTS, WIDTH,
 )
 from .gallery import BATTERY_CAPACITY, FLASHLIGHT, GALLERY_PHOTO, SPARE_BATTERY
 from .opening import PHONE_ITEM
@@ -87,6 +87,24 @@ def restore_legacy_gallery(puzzle):
                     patrol, key=lambda point: hypot(point[1] - player.x, point[2] - player.y),
                 )
         puzzle.activate_room()
+
+
+def move_from_obstacle(actor, rectangle, walls, occupied=None):
+    if not actor.touches(actor.x, actor.y, (rectangle,)):
+        return
+    left, bottom, right, top = rectangle
+    radius = actor.radius
+    candidates = ((left - radius, actor.y), (right + radius, actor.y),
+                  (actor.x, bottom - radius), (actor.x, top + radius))
+    for x, y in sorted(candidates, key=lambda point: hypot(point[0] - actor.x, point[1] - actor.y)):
+        if actor.touches(x, y, walls):
+            continue
+        if occupied is not None and (abs(x - occupied.x) <= radius + occupied.radius
+                                     and abs(y - occupied.y) <= radius + occupied.radius):
+            continue
+        actor.x, actor.y, actor.moving = x, y, False
+        return
+    raise ValueError('Saved actor overlaps a new fixture')
 
 
 def load_game(path):
@@ -181,4 +199,10 @@ def load_game(path):
     if type(spare_taken) is not bool or (SPARE_BATTERY in items and not spare_taken):
         raise ValueError('Invalid spare battery state')
     puzzle.spare_taken = spare_taken
+    if puzzle.room == 'hall':
+        move_from_obstacle(puzzle.player, HALL_DISPLAY, puzzle.walls)
+    for watcher in puzzle.watchers:
+        if watcher.room == 'hall':
+            occupied = puzzle.player if puzzle.room == 'hall' and watcher.active else None
+            move_from_obstacle(watcher, HALL_DISPLAY, puzzle.walls_for('hall'), occupied)
     return puzzle, data['show_hints']
