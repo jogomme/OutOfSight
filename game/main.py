@@ -53,8 +53,11 @@ class LodgeScene:
         self.fade_elapsed = None
         self.fade_action = None
         self.battery_hold = None
+        self.latch_test_requested = False
 
     def set_screen(self, screen):
+        self.latch_test_requested = False
+        self.puzzle.hold_rear_panel(False, False)
         self.battery_hold = None
         self.screen = screen
         self.message = ''
@@ -170,6 +173,17 @@ class LodgeScene:
 
     def finish_reunion(self):
         self.puzzle.record_inspection(REUNION_KEY, '보관실에서 재회', '동생을 찾았다. 주방 후문으로 함께 나가기로 했다.')
+
+    def attempt_rear_latch(self):
+        released = self.puzzle.test_rear_latch()
+        self.view.play_sound('rear_latch_release' if released else 'rear_latch_bind')
+        self.message = ('동생: 문을 누르니까 걸쇠가 움직여. 내가 열게.' if released
+                        else '쇠가 받이쇠에 긁힌다. 걸쇠가 움직이지 않는다.')
+
+    def retry_rear_exit(self):
+        if self.puzzle.retry_rear_exit():
+            self.set_screen('play')
+            self.skip_update = True
 
     def inspect_opening(self):
         if self.opening.stage == 'window' and self.opening.near(self.opening.exterior, WINDOW):
@@ -367,6 +381,8 @@ class LodgeScene:
             actions = []
             if self.save_path and self.save_path.is_file():
                 actions.append(('이어하기', self.load))
+            if self.puzzle.in_rear_exit:
+                actions.append(('후문부터 다시 시도', self.retry_rear_exit))
             if self.can_retry_gallery:
                 actions.append(('2층부터 다시 시도', self.confirm_gallery_retry))
             actions.extend([
@@ -374,8 +390,12 @@ class LodgeScene:
                 ('타이틀로 돌아가기', lambda: self.set_screen('title')),
             ])
         elif self.screen == 'pause':
-            retry = (('2층부터 다시 시도', self.confirm_gallery_retry) if self.can_retry_gallery
-                     else ('퍼즐 다시 시작', self.restart_puzzle))
+            if self.puzzle.in_rear_exit:
+                retry = ('후문부터 다시 시도', self.retry_rear_exit)
+            elif self.can_retry_gallery:
+                retry = ('2층부터 다시 시도', self.confirm_gallery_retry)
+            else:
+                retry = ('퍼즐 다시 시작', self.restart_puzzle)
             actions = [
                 ('게임으로 돌아가기', self.back), ('저장하기', self.save), ('불러오기', self.load),
                 ('설정', self.settings), retry,
@@ -499,6 +519,8 @@ class LodgeScene:
             elif event.key == canvas.SDLK_e:
                 if self.puzzle.at_store and self.puzzle.has_join_note and not self.puzzle.reunited:
                     self.knock_on_store()
+                elif self.puzzle.at_rear_latch and not self.puzzle.rear.latch.learned:
+                    self.latch_test_requested = True
                 elif self.puzzle.at_partition:
                     self.message = self.puzzle.move_partition()
                 elif self.puzzle.at_gallery_case:
@@ -506,7 +528,9 @@ class LodgeScene:
                 else:
                     self.show_thought(self.puzzle.interact())
             elif event.key == canvas.SDLK_r:
-                if self.can_retry_gallery:
+                if self.puzzle.in_rear_exit:
+                    self.retry_rear_exit()
+                elif self.can_retry_gallery:
                     self.confirm_gallery_retry()
                 else:
                     self.restart_puzzle()
@@ -535,6 +559,8 @@ class LodgeScene:
             return
         if self.screen not in ('play', 'opening') or not canvas.SDL_GetKeyboardFocus():
             self.battery_hold = None
+            self.latch_test_requested = False
+            self.puzzle.hold_rear_panel(False, False)
             return
         keys = canvas.SDL_GetKeyboardState(None)
         horizontal = keys[canvas.SDL_SCANCODE_D] - keys[canvas.SDL_SCANCODE_A]
@@ -544,12 +570,24 @@ class LodgeScene:
             self.opening.update(dt, horizontal, vertical, turn_only)
             return
         self.update_battery_swap(dt, keys[canvas.SDL_SCANCODE_G])
+        if self.puzzle.in_rear_exit:
+            self.puzzle.hold_rear_panel(keys[canvas.SDL_SCANCODE_Q], keys[canvas.SDL_SCANCODE_X])
+            if self.latch_test_requested:
+                self.latch_test_requested = False
+                if self.puzzle.at_rear_latch:
+                    self.attempt_rear_latch()
+        rear_was_open = self.puzzle.rear.sibling_outside
         door_was_open = self.puzzle.door_open
         self.puzzle.update(horizontal, vertical, turn_only, dt, self.transition_room)
         if self.puzzle.room == 'hall' and door_was_open != self.puzzle.door_open:
             self.view.play_sound('lock')
         if self.puzzle.caught:
             self.set_screen('game_over')
+            return
+        if self.puzzle.rear.sibling_outside and not rear_was_open:
+            self.view.play_sound('lock')
+            self.message = ''
+        if self.puzzle.in_rear_exit and self.puzzle.rear.latch.learned:
             return
         self.autosave_elapsed += dt
         if self.fade_elapsed is None and self.autosave_elapsed >= AUTOSAVE_INTERVAL:

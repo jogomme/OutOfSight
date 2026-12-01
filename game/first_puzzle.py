@@ -9,6 +9,8 @@ from .gallery import (BATTERY_CAPACITY, BATTERY_DESK_RADIUS, BATTERY_DRAWER,
                       PARTITION_CONTROL, PARTITION_LABELS, PARTITION_WALLS, PHOTO_CASE,
                       PHOTO_CASE_RADIUS, PRINT_LIST_KEY, SPARE_BATTERY)
 from .navigation import next_waypoint
+from .rear_exit import (LATCH_POINT, REAR_GATE, REAR_PATROL, REAR_THRESHOLD, START_POINT,
+                        THREAT_LIMIT, WATCHER_START, RearExitAttempt)
 
 
 WIDTH, HEIGHT = 800, 600
@@ -203,6 +205,8 @@ class FirstPuzzle:
         self.bath_unlocked = False
         self.gallery_case_open = False
         self.partition = 0
+        self.rear = RearExitAttempt()
+        self.reset_rear_exit()
 
     @staticmethod
     def spawn_gallery_monsters():
@@ -223,6 +227,8 @@ class FirstPuzzle:
             key: entry for key, entry in self.journal.items()
             if (entry[0] != 'upstairs' or key == 'flashlight_mount') and key != REUNION_KEY
         }
+        self.rear = RearExitAttempt()
+        self.reset_rear_exit()
         self.flashlight = False
         self.battery_seconds = BATTERY_CAPACITY
         self.player = Actor(*GALLERY_ARRIVAL, self.player.radius, (0, 1))
@@ -235,7 +241,41 @@ class FirstPuzzle:
         return self.watchers[0].active
 
     @property
+    def in_rear_exit(self):
+        return self.room == 'kitchen' and self.reunited
+
+    @property
+    def at_rear_latch(self):
+        return (self.in_rear_exit
+                and hypot(self.player.x - LATCH_POINT[0], self.player.y - LATCH_POINT[1]) <= 36)
+
+    def hold_rear_panel(self, pushing, pulling):
+        self.rear.latch.hold_panel(self.at_rear_latch and pushing, self.at_rear_latch and pulling)
+
+    def test_rear_latch(self):
+        if not self.at_rear_latch or self.rear.latch.learned or not self.rear.latch.test_latch():
+            return False
+        self.rear_watcher.active = True
+        return True
+
+    def reset_rear_exit(self):
+        self.rear.reset()
+        self.rear_watcher = Monster(*WATCHER_START, 10, room='kitchen', active=self.rear.latch.learned)
+
+    def retry_rear_exit(self):
+        if not self.reunited:
+            return False
+        self.enter_room('kitchen', START_POINT)
+        self.player.facing = (0, -1)
+        self.player.moving = False
+        self.player.animation_time = 0.0
+        self.reset_rear_exit()
+        return True
+
+    @property
     def monsters(self):
+        if self.in_rear_exit:
+            return (self.rear_watcher,)
         return (*self.watchers, *self.gallery_monsters)
 
     def activate_room(self):
@@ -265,6 +305,8 @@ class FirstPuzzle:
     def walls_for(self, room):
         if room == 'upstairs':
             return (*ROOMS[room], PARTITION_WALLS[self.partition])
+        if room == 'kitchen' and self.reunited and not self.rear.sibling_outside:
+            return (*ROOMS[room], REAR_GATE)
         if room == 'dining' and not self.wardrobe_open:
             return (*ROOMS[room], WARDROBE)
         if room != 'hall':
@@ -486,7 +528,7 @@ class FirstPuzzle:
         )
 
     def update(self, horizontal, vertical, turn_only, dt, transition=None):
-        if self.caught:
+        if self.caught or self.rear.escaped:
             return
         if self.flashlight:
             self.battery_seconds = max(0.0, self.battery_seconds - dt)
@@ -508,12 +550,21 @@ class FirstPuzzle:
                 self.enter_room(room, arrival)
                 break
 
-        for monster, patrol in zip(self.monsters, (*PATROLS, *GALLERY_PATROLS)):
+        patrols = (REAR_PATROL,) if self.in_rear_exit else (*PATROLS, *GALLERY_PATROLS)
+        for monster, patrol in zip(self.monsters, patrols):
             if self.caught:
                 return
             self.update_monster(monster, patrol, dt)
 
+        if self.in_rear_exit and self.rear.latch.learned and not self.caught:
+            can_cross = self.rear_watcher.y <= THREAT_LIMIT and self.observed(self.rear_watcher)
+            self.rear.update_crossing(can_cross, dt)
+            if self.rear.sibling_outside and contains(REAR_THRESHOLD, self.player.x, self.player.y):
+                self.rear.escaped = True
+
     def enter_room(self, room, arrival):
+        if room != self.room and 'kitchen' in (room, self.room) and self.reunited:
+            self.reset_rear_exit()
         self.room = room
         self.player.x, self.player.y = arrival
         self.solved |= room == 'guest'

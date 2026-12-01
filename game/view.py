@@ -14,6 +14,7 @@ from .gallery import (BATTERY_CAPACITY, BATTERY_DESK, BATTERY_DRAWER, BATTERY_LO
                       SPARE_BATTERY, VISIT_DAY)
 from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, WINDOW
 from .lighting import Lighting
+from .rear_exit import LATCH_POINT, REAR_GATE, SIBLING_START, SIBLING_THRESHOLD
 
 from .first_puzzle import (BATH_DOOR, BATH_KEY, BATH_KEY_POINT, COMMON_WALLS, DOOR,
                            DOOR_APPROACH, EXIT, HALL_DISPLAY, HALL_GUIDE, HEIGHT, INSPECTIONS, PLATE, PORTALS,
@@ -186,7 +187,7 @@ class GameView:
 
     def sound(self, cue):
         if cue not in self.sounds:
-            sound = (ASSETS / 'art' if cue == 'store_knock' else OPENING_ART) / f'{cue}.wav'
+            sound = (ASSETS / 'art' if cue in ('store_knock', 'rear_latch_bind', 'rear_latch_release') else OPENING_ART) / f'{cue}.wav'
             self.sounds[cue] = canvas.load_wav(str(sound))
         return self.sounds[cue]
 
@@ -542,6 +543,8 @@ class GameView:
             self.draw_sparkle((422, 336), puzzle.player.animation_time)
         if puzzle.room == 'dining' and not puzzle.wardrobe_open:
             self.draw_sparkle(WARDROBE_HANDLE, puzzle.player.animation_time)
+        if puzzle.in_rear_exit:
+            self.draw_rear_kitchen(puzzle)
         if puzzle.room == 'kitchen':
             x, y = STORE_POINT
             canvas.draw_rectangle(x - 16, y + 1, x + 15, y + 13, 107, 82, 60, filled=True)
@@ -552,6 +555,49 @@ class GameView:
             self.draw_hall_signs(puzzle.player)
             self.draw_sparkle((536, 330), puzzle.player.animation_time)
             self.draw_sparkle((736, 330), puzzle.player.animation_time + 0.32)
+
+    def draw_rear_kitchen(self, puzzle):
+        rear = puzzle.rear
+        left, bottom, right, _ = REAR_GATE
+        if rear.sibling_outside:
+            for post in (left, right):
+                canvas.draw_rectangle(post - 2, bottom - 5, post + 2, bottom + 2, 174, 164, 117, filled=True)
+            canvas.draw_line(left, bottom - 5, right, bottom - 5, 133, 128, 94)
+        else:
+            canvas.draw_rectangle(left, bottom - 5, right, bottom + 2, 152, 108, 86, filled=True)
+        self.text(646, 527, '후문', 15)
+
+        x, y = LATCH_POINT
+        self.text(x - 82, y + 15, '걸쇠 시험 장치', 14)
+        panel_y = y - 4 * rear.latch.pressure
+        canvas.draw_rectangle(x - 8, y - 11, x + 11, y + 12, 114, 92, 67)
+        canvas.draw_rectangle(x - 3, panel_y - 4, x + 9, panel_y + 4, 181, 147, 97, filled=True)
+        bolt_length = 12 if rear.latch.moved else 4
+        canvas.draw_line(x - bolt_length, panel_y, x, panel_y, 223, 200, 146)
+        canvas.draw_line(x - 6, y - 8, x - 3, y - 6, 163, 114, 83)
+
+        if not rear.sibling_outside:
+            start_x, start_y = SIBLING_START
+            end_x, end_y = SIBLING_THRESHOLD
+            x = round(start_x + (end_x - start_x) * rear.crossing)
+            y = round(start_y + (end_y - start_y) * rear.crossing)
+            canvas.draw_rectangle(x - 7, y - 5, x + 7, y + 8, 111, 154, 160, filled=True)
+            self.text(x - 16, y - 15, '동생', 13)
+
+        if rear.sibling_outside:
+            hint = '동생: 이쪽이야!'
+        elif rear.retreating:
+            hint = '시야가 끊겼다. 동생이 물러난다.'
+        elif rear.crossing:
+            hint = '동생이 걸쇠를 열고 있다. 계속 바라보자.'
+        elif rear.latch.learned:
+            hint = 'Watcher를 후문에서 떼어 놓고 바라보자.'
+        elif puzzle.at_rear_latch:
+            hint = 'Q 밀기   X 당기기   E 걸쇠 시험'
+        else:
+            hint = '보관실 옆 걸쇠 시험 장치를 살펴보자.'
+        canvas.draw_rectangle(16, 40, 383, 70, 20, 22, 27, filled=True)
+        self.text(27, 55, hint, 16)
 
     def draw_battery_hud(self, puzzle):
         charge = puzzle.battery_seconds
