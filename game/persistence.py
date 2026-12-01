@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from .first_puzzle import (
     BATH_KEY, FirstPuzzle, GALLERY_PATROLS, HALL_DISPLAY, HEIGHT, PATROLS, PORTALS, WATCHER_STARTS, WIDTH,
 )
-from .gallery import BATTERY_CAPACITY, FLASHLIGHT, GALLERY_PHOTO, SPARE_BATTERY
+from .gallery import BATTERY_CAPACITY, FLASHLIGHT, GALLERY_PHOTO, PARTITION_WALLS, SPARE_BATTERY
 from .opening import PHONE_ITEM
 
 
@@ -19,7 +19,8 @@ def save_game(path, puzzle, show_hints):
         return [actor.x, actor.y, *actor.facing, actor.animation_time, actor.moving]
 
     data = {
-        'version': 9,
+        'version': 10,
+        'partition': puzzle.partition,
         'gallery_case_open': puzzle.gallery_case_open,
         'journal': puzzle.journal,
         'bath_unlocked': puzzle.bath_unlocked,
@@ -89,27 +90,36 @@ def restore_legacy_gallery(puzzle):
         puzzle.activate_room()
 
 
-def move_from_obstacle(actor, rectangle, walls, occupied=None):
+def move_from_obstacle(actor, rectangle, walls, occupied=()):
     if not actor.touches(actor.x, actor.y, (rectangle,)):
         return
     left, bottom, right, top = rectangle
     radius = actor.radius
     candidates = ((left - radius, actor.y), (right + radius, actor.y),
                   (actor.x, bottom - radius), (actor.x, top + radius))
-    for x, y in sorted(candidates, key=lambda point: hypot(point[0] - actor.x, point[1] - actor.y)):
-        if actor.touches(x, y, walls):
-            continue
-        if occupied is not None and (abs(x - occupied.x) <= radius + occupied.radius
-                                     and abs(y - occupied.y) <= radius + occupied.radius):
-            continue
-        actor.x, actor.y, actor.moving = x, y, False
-        return
-    raise ValueError('Saved actor overlaps a new fixture')
+    def distance(point):
+        return hypot(point[0] - actor.x, point[1] - actor.y)
+
+    def safe(x, y):
+        return (not actor.touches(x, y, walls)
+                and not any(abs(x - other.x) <= radius + other.radius
+                            and abs(y - other.y) <= radius + other.radius for other in occupied))
+
+    nearby = (point for point in sorted(candidates, key=distance) if safe(*point))
+    destination = next(nearby, None)
+    if destination is None:
+        offsets = range(-120, 121, 4)
+        surrounding = ((actor.x + dx, actor.y + dy) for dx in offsets for dy in offsets)
+        destination = min((point for point in surrounding if safe(*point)), key=distance, default=None)
+    if destination is None:
+        raise ValueError('Saved actor overlaps a new fixture')
+    actor.x, actor.y = destination
+    actor.moving = False
 
 
 def load_game(path):
     data = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(data, dict) or data.get('version') not in range(1, 10) or data.get('room') not in PORTALS:
+    if not isinstance(data, dict) or data.get('version') not in range(1, 11) or data.get('room') not in PORTALS:
         raise ValueError('Unsupported save file')
 
     puzzle = FirstPuzzle()
@@ -199,10 +209,20 @@ def load_game(path):
     if type(spare_taken) is not bool or (SPARE_BATTERY in items and not spare_taken):
         raise ValueError('Invalid spare battery state')
     puzzle.spare_taken = spare_taken
-    if puzzle.room == 'hall':
-        move_from_obstacle(puzzle.player, HALL_DISPLAY, puzzle.walls)
-    for watcher in puzzle.watchers:
-        if watcher.room == 'hall':
-            occupied = puzzle.player if puzzle.room == 'hall' and watcher.active else None
-            move_from_obstacle(watcher, HALL_DISPLAY, puzzle.walls_for('hall'), occupied)
+    if data['version'] >= 10:
+        partition = data.get('partition')
+        if type(partition) is not int or not 0 <= partition < len(PARTITION_WALLS):
+            raise ValueError('Invalid gallery partition')
+        puzzle.partition = partition
+    elif puzzle.room == 'upstairs' or puzzle.gallery_case_open:
+        puzzle.partition = 2
+
+    fixtures = {'hall': HALL_DISPLAY, 'upstairs': PARTITION_WALLS[puzzle.partition]}
+    if puzzle.room in fixtures:
+        occupied = tuple(m for m in puzzle.monsters if m.active and m.room == puzzle.room)
+        move_from_obstacle(puzzle.player, fixtures[puzzle.room], puzzle.walls, occupied)
+    for monster in puzzle.monsters:
+        if monster.room in fixtures:
+            occupied = (puzzle.player,) if puzzle.room == monster.room and monster.active else ()
+            move_from_obstacle(monster, fixtures[monster.room], puzzle.monster_walls(monster), occupied)
     return puzzle, data['show_hints']

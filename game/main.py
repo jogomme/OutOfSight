@@ -446,7 +446,9 @@ class LodgeScene:
             elif event.key == canvas.SDLK_g:
                 self.begin_battery_swap()
             elif event.key == canvas.SDLK_e:
-                if self.puzzle.at_gallery_case:
+                if self.puzzle.at_partition:
+                    self.message = self.puzzle.move_partition()
+                elif self.puzzle.at_gallery_case:
                     self.inspect_gallery_case()
                 else:
                     self.show_thought(self.puzzle.interact())

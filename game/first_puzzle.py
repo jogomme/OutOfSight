@@ -5,7 +5,8 @@ from math import cos, hypot, radians
 from .gallery import (BATTERY_CAPACITY, BATTERY_DESK_RADIUS, BATTERY_DRAWER,
                       FLASHLIGHT, FLASHLIGHT_MOUNT, FLASHLIGHT_RADIUS, GALLERY_ARRIVAL,
                       GALLERY_CODE, GALLERY_INSPECTIONS, GALLERY_PHOTO, GALLERY_PHOTO_NOTE,
-                      PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY, SPARE_BATTERY)
+                      PARTITION_CONTROL, PARTITION_LABELS, PARTITION_WALLS, PHOTO_CASE,
+                      PHOTO_CASE_RADIUS, PRINT_LIST_KEY, SPARE_BATTERY)
 from .navigation import next_waypoint
 
 
@@ -200,6 +201,7 @@ class FirstPuzzle:
         self.journal = {}
         self.bath_unlocked = False
         self.gallery_case_open = False
+        self.partition = 0
 
     @staticmethod
     def spawn_gallery_monsters():
@@ -213,6 +215,7 @@ class FirstPuzzle:
             return False
         self.gallery_monsters = self.spawn_gallery_monsters()
         self.gallery_case_open = False
+        self.partition = 0
         self.spare_taken = False
         self.items = [item for item in self.items if item not in (GALLERY_PHOTO, SPARE_BATTERY)]
         self.journal = {
@@ -259,6 +262,8 @@ class FirstPuzzle:
         return self.walls_for(self.room)
 
     def walls_for(self, room):
+        if room == 'upstairs':
+            return (*ROOMS[room], PARTITION_WALLS[self.partition])
         if room == 'dining' and not self.wardrobe_open:
             return (*ROOMS[room], WARDROBE)
         if room != 'hall':
@@ -350,6 +355,19 @@ class FirstPuzzle:
     def record_inspection(self, key, title, message):
         self.journal[key] = (self.room, title, message)
         return message
+
+    @property
+    def at_partition(self):
+        return (self.room == 'upstairs'
+                and hypot(self.player.x - PARTITION_CONTROL[0], self.player.y - PARTITION_CONTROL[1]) <= 37)
+
+    def move_partition(self):
+        target = 1 if self.partition in (0, 2) else 2
+        wall = PARTITION_WALLS[target]
+        if any(actor.touches(actor.x, actor.y, (wall,)) for actor in (self.player, *self.gallery_monsters)):
+            return '레일 쪽에 움직임이 느껴진다. 칸막이가 멈췄다.'
+        self.partition = target
+        return f'칸막이가 멈췄다. {PARTITION_LABELS[target]}.'
 
     @property
     def at_gallery_case(self):

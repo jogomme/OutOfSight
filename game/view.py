@@ -8,7 +8,8 @@ from pico2d import pico2d as sdl
 from .dialogue import wrap_text
 from .gallery import (BATTERY_CAPACITY, BATTERY_DESK, BATTERY_DRAWER, BATTERY_LOW, BATTERY_SWAP_HOLD,
                       FLASHLIGHT, FLASHLIGHT_MOUNT, GALLERY_INSPECTIONS, GALLERY_PHOTO,
-                      GALLERY_PHOTO_NOTE, PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY,
+                      GALLERY_PHOTO_NOTE, PARTITION_CONTROL, PARTITION_LABELS, PARTITION_WALLS,
+                      PHOTO_CASE, PHOTO_CASE_RADIUS, PRINT_LIST_KEY,
                       SPARE_BATTERY, VISIT_DAY)
 from .opening import DOORBELL, DOOR_SLAM_LINE, PHONE, PHONE_ITEM, THUNDER_LINE, WINDOW
 from .lighting import Lighting
@@ -318,8 +319,12 @@ class GameView:
             canvas.draw_rectangle(x - 7, y - 2, x + 7, y + 3, *color)
             canvas.draw_line(x - 3, y + 4, x + 3, y + 4, *color)
         if hypot(player.x - 265, player.y - 455) <= 115:
-            self.text(164, 430, '← 잔 표식', 14)
-            self.text(307, 430, '쟁반 표식 →', 14)
+            self.text(182, 430, '잔 표식', 14)
+            self.text(307, 430, '쟁반 표식', 14)
+            for tip, direction in ((162, 1), (382, -1)):
+                canvas.draw_line(tip, 430, tip + direction * 14, 430, *color)
+                canvas.draw_line(tip, 430, tip + direction * 5, 435, *color)
+                canvas.draw_line(tip, 430, tip + direction * 5, 425, *color)
 
     @staticmethod
     def draw_locked_entrance():
@@ -421,6 +426,11 @@ class GameView:
                 canvas.draw_rectangle(x - 5, y - 4, x + 5, y + 4, 186, 146, 88, filled=True)
         self.draw_investigation_props(puzzle)
         if puzzle.room == 'upstairs':
+            for left, bottom, right, top in PARTITION_WALLS:
+                canvas.draw_line(left + 14, bottom, left + 14, top, 122, 103, 77)
+            left, bottom, right, top = PARTITION_WALLS[puzzle.partition]
+            canvas.draw_rectangle(left, bottom, right, top, 80, 65, 56, filled=True)
+            canvas.draw_rectangle(left + 2, bottom + 2, right - 2, top - 2, 158, 125, 90)
             self.draw_gallery_props(puzzle.gallery_case_open, GALLERY_PHOTO in puzzle.items)
             left, bottom, right, top = BATTERY_DESK
             canvas.draw_rectangle(*BATTERY_DESK, 79, 58, 47, filled=True)
@@ -471,8 +481,9 @@ class GameView:
             canvas.draw_rectangle(620, 557, 769, 564, 139, 111, 74)
             end = 622 + int(145 * battery_hold / BATTERY_SWAP_HOLD)
             canvas.draw_rectangle(622, 559, end, 562, 215, 167, 93, filled=True)
-        elif scene.show_hints and SPARE_BATTERY in puzzle.items:
-            self.text(691, 560, 'G 교체', 13)
+        elif scene.show_hints and puzzle.can_replace_battery:
+            label = 'G 교체' if puzzle.battery_seconds == 0 else 'G 길게 교체'
+            self.text(691, 560, label, 13)
         if scene.screen == 'play' and scene.message:
             canvas.draw_rectangle(0, 0, WIDTH, 32, 17, 19, 23, filled=True)
             self.text(19, 16, scene.message, 16)
@@ -481,6 +492,10 @@ class GameView:
                 if rect == BATH_DOOR and not puzzle.bath_unlocked:
                     label = '공용 욕실 (잠김)'
                 self.text(rect[0], min(rect[1] - 10, 537), label, 14)
+        if puzzle.at_partition:
+            x, y = PARTITION_CONTROL
+            self.draw_sparkle(PARTITION_CONTROL, puzzle.player.animation_time)
+            self.text(x - 118, y - 14, f'E 칸막이 · {PARTITION_LABELS[puzzle.partition]}', 14)
         if puzzle.at_flashlight_mount and not puzzle.has_flashlight:
             self.draw_sparkle(FLASHLIGHT_MOUNT, puzzle.player.animation_time)
             self.text(77, 176, 'E 비상 손전등', 15)
