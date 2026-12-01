@@ -93,3 +93,8 @@ python game/main.py
 - `game/view.py`와 `game/art/`는 맵, 조명, 스프라이트와 메뉴 화면을 그립니다.
 - `game/saves/`는 게임을 저장하면 생성됩니다.
 - `assets/sprites/`에는 캐릭터 시트가, `docs/`에는 개발 명세와 발표 자료가 있습니다.
+
+
+## 3차 발표 자료
+
+[발표 자료 폴더](presentations/third/README.md)에 한국어 내레이션을 포함한 90초 최종 영상, HTML 발표 자료, 시연 원본과 Git 개발 통계 보고서를 정리했습니다. 폴더 안의 [index.html](presentations/third/index.html)을 브라우저로 열면 바로 재생할 수 있습니다.

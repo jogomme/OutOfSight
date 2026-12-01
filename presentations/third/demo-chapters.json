@@ -1,0 +1,89 @@
+{
+  "fps": 30,
+  "duration": 48.1,
+  "chapters": [
+    {
+      "time": 0.0,
+      "title": "움직이는 칸막이",
+      "description": "통로를 열고\n우회로와 짧은 길을 선택합니다."
+    },
+    {
+      "time": 5.5,
+      "title": "손전등과 Shade",
+      "description": "빛을 직접 비추면\nShade가 물러납니다."
+    },
+    {
+      "time": 11.0,
+      "title": "보관함과 합류 쪽지",
+      "description": "장소 표찰과 인화 목록으로\n번호를 알아내 보관함을 엽니다."
+    },
+    {
+      "time": 17.1,
+      "title": "약속대로 세 번 노크",
+      "description": "쪽지를 따라 보관실을 찾고\n동생과 재회합니다."
+    },
+    {
+      "time": 23.8,
+      "title": "후문 걸쇠 시험",
+      "description": "당기면 걸리고,\n밀면 걸쇠가 움직입니다."
+    },
+    {
+      "time": 27.77,
+      "title": "Watcher와 협력 탈출",
+      "description": "Watcher를 퇴로 밖으로 유도하고\n바라보는 동안 동생이 건넙니다."
+    },
+    {
+      "time": 36.6,
+      "title": "별장 밖, 구조 요청",
+      "description": "두 사람이 탈출한 뒤\n남아 있을 친구의 구조를 요청합니다."
+    },
+    {
+      "time": 45.1,
+      "title": "본편 구현 완료",
+      "description": "오프닝부터 구조 요청 엔딩까지\n하나의 게임으로 연결했습니다."
+    }
+  ],
+  "sound_events": [
+    [
+      9.5,
+      "lock"
+    ],
+    [
+      13.0,
+      "lock"
+    ],
+    [
+      17.1,
+      "store_knock"
+    ],
+    [
+      17.366666666666667,
+      "store_knock"
+    ],
+    [
+      17.666666666666668,
+      "store_knock"
+    ],
+    [
+      17.966666666666665,
+      "lock"
+    ],
+    [
+      24.3,
+      "rear_latch_bind"
+    ],
+    [
+      26.1,
+      "rear_latch_release"
+    ],
+    [
+      32.766666666666666,
+      "lock"
+    ],
+    [
+      39.9,
+      "ring"
+    ]
+  ],
+  "method": "Unmodified game modules, prepared temporary checkpoints, deterministic normal scene inputs; escape shown at 0.5x."
+}
